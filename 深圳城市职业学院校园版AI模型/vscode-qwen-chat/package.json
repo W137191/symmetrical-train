@@ -1,20 +1,34 @@
 {
   "name": "qwen-campus-chat",
   "displayName": "千问校园版（侧边栏）",
-  "description": "在 VS Code 侧边栏直接对话校园内网 Qwen3.5-122b",
-  "version": "0.1.0",
+  "description": "VS Code 侧边栏 AI 助手，连接校园内网 Qwen3.5-122b，支持流式聊天、Markdown 渲染、多会话、附件上传、编码智能体",
+  "version": "0.2.0",
   "publisher": "hy3",
+  "icon": "images/qwen.svg",
   "engines": {
     "vscode": "^1.85.0"
   },
-  "categories": ["Other"],
+  "categories": ["Chat", "Other"],
   "main": "./extension.js",
-  "activationEvents": ["onView:qwenChatView", "onCommand:qwenChat.open"],
+  "activationEvents": [
+    "onView:qwenChatView",
+    "onCommand:qwenChat.open",
+    "onCommand:qwenChat.clearMemory",
+    "onCommand:qwenChat.clearAllMemory"
+  ],
   "contributes": {
     "commands": [
       {
         "command": "qwenChat.open",
         "title": "千问: 打开侧边栏对话"
+      },
+      {
+        "command": "qwenChat.clearMemory",
+        "title": "千问: 清空当前会话记忆"
+      },
+      {
+        "command": "qwenChat.clearAllMemory",
+        "title": "千问: 清空全部记忆与偏好"
       }
     ],
     "viewsContainers": {
@@ -52,6 +66,52 @@
           "type": "string",
           "default": "qwen3.5-122b",
           "description": "对话使用的模型名"
+        },
+        "qwenCampus.maxContextTokens": {
+          "type": "number",
+          "default": 120000,
+          "description": "上下文窗口上限（token 估算）。历史超出该值 × 压缩阈值时自动截断/摘要旧内容。"
+        },
+        "qwenCampus.compressThreshold": {
+          "type": "number",
+          "default": 0.85,
+          "description": "压缩触发比例：历史 token 数超过 maxContextTokens × 该比例即开始压缩（0.1~1）。"
+        },
+        "qwenCampus.keepRecentTurns": {
+          "type": "number",
+          "default": 16,
+          "description": "压缩时始终保留的最近对话轮数（不被摘要）。"
+        },
+        "qwenCampus.compressStrategy": {
+          "type": "string",
+          "enum": ["summarize", "forget"],
+          "default": "summarize",
+          "description": "超出窗口时的策略：summarize=把旧内容滚动摘要后附在 system；forget=直接丢弃最旧内容。"
+        },
+        "qwenCampus.compressWithModel": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否用模型生成历史摘要（更准但多一次请求）；关闭则用本地启发式摘要。"
+        },
+        "qwenCampus.rememberUserPrefs": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否从对话中学习并持久化用户偏好（语言/详略/代码倾向/称呼）。"
+        },
+        "qwenCampus.rememberProjectContext": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否采集当前项目上下文（目录结构/打开文件/语言/Git 分支）注入系统提示。"
+        },
+        "qwenCampus.maxProjectFiles": {
+          "type": "number",
+          "default": 200,
+          "description": "项目文件树最多采集的文件数（仅结构，不含内容）。"
+        },
+        "qwenCampus.privacyMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "隐私模式：开启后不注入项目上下文与用户偏好，仅发送对话文本本身。"
         }
       }
     }
