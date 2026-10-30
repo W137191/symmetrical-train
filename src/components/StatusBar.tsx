@@ -1,0 +1,71 @@
+import { useGameStore } from '../store/gameStore';
+import { WEEKDAY_LABELS } from '../data/schedule';
+import type { Stats, Physiology } from '../store/types';
+
+// 属性条展示顺序与中文标签（文案集中在此，不在逻辑里散落）
+const STAT_META: { key: keyof Stats; label: string }[] = [
+  { key: 'stamina', label: '体力' },
+  { key: 'fatigue', label: '疲劳' },
+  { key: 'focus', label: '精力' },
+  { key: 'stress', label: '压力' },
+];
+
+// 身体限制器：冲动值（越高越危险）/ 胃健康（越低越糟）
+const PHYSIO_META: { key: keyof Physiology; label: string }[] = [
+  { key: 'impulse', label: '冲动' },
+  { key: 'stomach', label: '胃健康' },
+];
+
+// 顶部状态栏：显示时间、年级/班级/分科、日期与基础属性（红色批改笔状态条）
+export function StatusBar() {
+  const time = useGameStore((s) => s.timeState);
+  const stats = useGameStore((s) => s.stats);
+  const profile = useGameStore((s) => s.playerProfile);
+  const physiology = useGameStore((s) => s.physiology);
+  const performance = useGameStore((s) => s.performance);
+
+  return (
+    <header className="status-bar">
+      <div className="status-bar__time">
+        <span className="status-bar__day">第 {time.day} 天</span>
+        <span className="status-bar__weekday">{WEEKDAY_LABELS[time.weekday - 1]}</span>
+        <span className="status-bar__grade">{profile.grade} · {profile.classType} · {profile.track}</span>
+        <span className="status-bar__period">{time.label}</span>
+        <span className="status-bar__clock">{time.clock}</span>
+      </div>
+      <div className="status-bar__stats">
+        {STAT_META.map((m) => (
+          <div className="stat" key={m.key}>
+            <span className="stat__label">{m.label}</span>
+            <span className="stat__bar">
+              <span className="stat__fill" style={{ width: `${stats[m.key]}%` }} />
+            </span>
+            <span className="stat__value">{stats[m.key]}</span>
+          </div>
+        ))}
+      </div>
+      <div className="status-bar__stats">
+        {PHYSIO_META.map((m) => (
+          <div className="stat" key={m.key}>
+            <span className="stat__label">{m.label}</span>
+            <span className="stat__bar">
+              <span className="stat__fill" style={{ width: `${physiology[m.key]}%` }} />
+            </span>
+            <span className="stat__value">{physiology[m.key]}</span>
+          </div>
+        ))}
+      </div>
+      <div className="status-bar__academic">
+        学业 · 总分 {performance.score} / 750 · 班排 第 {performance.rank} 名
+      </div>
+      <div className="status-bar__profile">
+        人物卡 · {profile.mbti}
+        {profile.hidden && Object.keys(profile.hidden).length > 0 && (
+          <span className="status-bar__hidden">
+            {Object.entries(profile.hidden).map(([k, v]) => ` · ${k} ${v}`).join('')}
+          </span>
+        )}
+      </div>
+    </header>
+  );
+}

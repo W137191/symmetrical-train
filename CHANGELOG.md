@@ -1,0 +1,69 @@
+# CHANGELOG
+
+## 2026-10-30 · 空间管理与进度系统（教室/宿舍/小卖部地图与资源点）
+- 新增 `types.SpaceState`（当前位置 / 课桌稳定性·堆书数 / 当日已用资源）、`ResourcePoint`、`Location`、`DeskState` 类型。
+- 新增 `data/space.ts`：6 个校园地点（教室/宿舍/小卖部/食堂/走廊/操场），每个地点 2-3 个资源节点（翻找/休息/社交/消费/查看），附场景文案与结算效果；书山雪崩概率公式 `calcCollapseRisk` 与雪崩事件 `DESK_COLLAPSE_EVENT`。
+- `gameStore` 新增 `space` 状态切片与 `navigateLocation(locId)` / `useResource(resId)` 动作：翻找课桌带雪崩风险（稳定性越低越危险），雪崩触发阻塞事件；资源每日限用一次；跨日自动恢复课桌稳定性并清空已用记录。
+- 新增 `SpacePanel.tsx`：地点导航按钮组 + 课桌状态可视化（书山稳定度条 + SVG 书堆图标）+ 当前地点资源卡片（类型标签/雪崩风险标注/使用状态）。
+- `MainView` 接入 `SpacePanel`；CSS 新增空间面板完整样式（导航栏/资源卡片/课桌状态条）。
+- `npm run build` 通过（63 模块，TS 严格模式无报错）。
+
+## 2026-10-30 · 打磨：开局问卷生成 MBTI / 人物卡
+- 新增 `data/questionnaire.ts`：8 题问卷覆盖 MBTI 四组维度（各 2 题），`computeProfile` 算出 MBTI 与隐藏特质（社交欲/计划性/思辨，归一至 0-100），附 16 型中性标签 `MBTI_TAG`。
+- `gameStore` 新增 `started` 状态与 `beginGame(profile)` 动作；`reset` 回到问卷（started=false）。
+- 新增 `Questionnaire.tsx` 全屏浮层：逐步答题 -> 生成人物卡（MBTI+标签+特质）-> 「开始高中生活」写入画像。未完成问卷时整屏覆盖游戏。
+- `StatusBar` 新增"人物卡"行展示 MBTI 与隐藏特质；`App.tsx` 在未开始时渲染问卷浮层。
+- `npm run build` 通过（61 模块，TS 严格模式无报错）。
+
+## 2026-10-30 · 社交与地下恋爱深化（玩家主动关系网 + 恋爱线事件）
+- 新增 `playerRelations`（玩家对各 NPC 好感）、`romanceDone`、`romanceNpcId` 状态切片 + `befriend(npcId)` 主动社交动作。
+- `NpcPanel` 改造为可交互：每人显示"好感"条 + "搭话"按钮（好感 +8，QTE/事件时禁用）；社交类地下活动（偷溜/小卖部/社团）成功后随机提升玩家好感并注入八卦。
+- 恋爱线：`data/romance.ts` 的 `buildRomanceEvent`（阈值 `ROMANCE_THRESHOLD=65`）；好感越线且未处理过的 NPC 在跨日时触发"心动·地下恋情"阻塞事件，表白（好感+20、被传八卦、分心）或保持距离（好感-15）；均标记已处理避免重复。
+- `resolveEvent` 增加恋爱分支定向结算（好感/八卦/romanceDone）；`npm run build` 通过（59 模块，TS 严格模式无报错）。
+
+## 2026-10-30 · 学习与分班细化：月考成绩 / 班级排名动态系统
+- 新增 `types.Performance`（score 总分 / rank 班排 / lastExam）+ `data/exam.ts` 的 `runExam`（纯函数结算）。
+- 月考逻辑：逢 10 天（day%10===0）触发，依据当日状态（专注 - 压力×0.6 - 疲劳×0.8）与选科方向加权（物理类+18 / 历史类+12）算出总分与班排；成绩以"月考成绩"阻塞事件呈现，玩家二选一反应（复盘 / 假装没看见）。
+- `classEco.avgScore` 初值改为可信的 460（原 0），排名按与均分差映射 1~50。
+- `StatusBar` 增加"学业 · 总分 / 班排"读数；`performance` 接入 store 初始/重置与 advanceNode 结算。`npm run build` 通过（58 模块，TS 严格模式无报错）。
+
+## 2026-10-30 · 沙盒核心三件套：生理限制器 / NPC 信息网络 / 经济·分科
+- **生理限制器**（`types.Physiology` + `data/physiology.ts`）：新增冲动值 `impulse` 与胃健康 `stomach`；行为消耗累积冲动，睡眠时回落；压力>60 时胃健康每日受损。触发两类阻塞事件：
+  - 情绪临界·物理暴击（stress>70 且 impulse>60）：忍住 or 摔笔离场（扣凝聚力/胃健康、生成八卦）。
+  - 胃病发作（胃健康<25，医学客观视角）：硬扛 or 去医务室。
+- **NPC 信息网络**（`data/npcs.ts` 的 `makeGossip` + `tickNpcNetwork`）：每日自动社交——NPC 压力漂移、关系随机微调、生成克制八卦；新增 `NpcPanel` 展示名册（番号/小团体/压力条）与"最近八卦"流；社交类地下活动（偷溜/小卖部/社团）成功后向网络注入八卦。
+- **经济博弈 / 分班 / 文理双轨**：饭卡见底（<15）触发家长施压（次日 stress+）；新增 `gradeFromDay` 简化校历（每 10 天升一级，驱动日程膨胀）；进入高二且未分科时触发"文理分科"阻塞事件（物理类/历史类，影响 `teacherPressure` 与 `track`）。`profile.track` 显示在状态栏。
+- **通用阻塞事件系统**（`pendingEvent` + `resolveEvent`）：选科/胃病/物理暴击共用一套机制，出现时操作栏被其选项占据，必须选择才能继续；活动中心在事件/QTE 进行中禁用。
+- `StatusBar` 增加身体限制器双条与分科显示；`ActionBar` 渲染阻塞事件；`reset` 同步新状态。`npm run build` 通过（57 模块，TS 严格模式无报错）。
+
+## 2026-10-30 · 隐蔽 QTE / 防抓包机制（地下活动风险结算）
+- 活动数据 `activities.ts` 新增 `risk`（被查概率 0~1）、`caughtEffects`（被抓惩罚）、`qtePrompt`（场景化提示）；地下活动按风险标注 ⚠风险。
+- `gameStore.runActivity`：无风险活动直接结算；有风险活动先掷骰判定是否触发查寝，命中则进入隐蔽 QTE（反应窗口随风险缩短，约 1150~1600ms）；未触发则安全结算。
+- 新增 `resolveQte(success)`：反应够快→正常效果结算（险险躲过）；超时/未点→按 `caughtEffects` 惩罚（被抓），压力飙升、可能扣凝聚力。
+- `ActivityCenter` 新增 QTE 面板：红框预警 + 收缩进度条倒计时 + "隐蔽！"按钮；QTE 进行中禁用其他活动按钮；最近活动区分"安全/被抓"样式。
+- 草稿纸主题 CSS 增加 `.qte` 面板与 `@keyframes qte-shrink`，以及 `.activity__risk` / `.activity__last--caught`。
+- `npm run build` 通过（54 模块，TS 严格模式无报错）。
+
+## 2026-10-30 · 修正：移除"操场夜跑"官方节点，改为地下"偷溜散步"
+-  realism 修正：中学无"夜跑"安排，移除 `TimeNode.NIGHT_WALK` 枚举成员与 `schedule.ts` 的注入、`actions.ts` 的节点按钮、`MainView.tsx` 的场景文案。
+- 原"操场夜跑"改造为地下自发活动"操场偷溜散步"（`activities.ts` 的 `nightwalk`）：晚修后偷溜去操场散步、聊八卦或触发地下恋爱，带查寝风险；不再作为学校强制日程节点。
+- 晚修（EVENING_STUDY）后直接熄灯（LIGHTS_OUT），日程更贴合真实寄宿制节奏。
+- README.md 活动描述同步改为"操场散步/逗留（晚修后偷溜）"。
+
+## 2026-10-30 · 活动系统落地（节点入日程 + 中心可结算）
+- 活动节点接入每日日程（`src/data/schedule.ts` 的 `injectActivities`）：周一升旗仪式、每日大课间跑操；底部动态按钮随节点切换显示官方/地下活动选项，体现"官方活动与地下活动的切换"。
+- 活动中心可交互：`gameStore.runActivity(id)` 结算活动效果（消耗体力 / 降低压力 / 影响班级凝聚力 `classEco.cohesion`）；`ActivityCenter` 改为可点击按钮，实时显示凝聚力与"刚刚做了什么"。
+- `classEco` 新增 `cohesion`（班级凝聚力）字段，活动效果可改变它；`ACTIVITIES` 效果占位接通实际结算。
+- 草稿纸主题 CSS 增加活动按钮 / 凝聚力 / 最近活动样式。
+
+## 2026-10-30 · 沙盒化扩展：npcNetwork 与活动中心（第一步·第三版）
+- 按新版《最高指令》扩展：新增核心原则"官方明规则 vs 班级暗压力"，NPC 独立活跃社交网络与丰富的官方/地下活动。
+- 新增 `npcNetwork` 全局状态切片（`types.ts` 增加 `Npc` / `NpcNetwork`），`src/data/npcs.ts` 初始名册与关系网（含番号鄙视链示例）。
+- 新增**活动系统**数据 `src/data/activities.ts`：官方强制 / 地下自发 / 大型赛事三大类，含时间·体力·压力·班级生态效果占位。
+- 新增"活动中心"占位模块 `src/components/ActivityCenter.tsx`，接入主视图（`MainView`）。
+- 时间状态机细化：高二重点班早读私下提前至 07:00（暗规则）；高一无暗规则 07:20；高三维持 06:40。
+- `classEco` 增加 `cohesion`（班级凝聚力）字段，供活动系统影响。
+- 草稿纸主题 CSS 扩充（活动中心卡片 / 分类标签）。
+
+## 2026-10-30 · 脚手架与全局状态初始化（第一步·修订版）
+- 按上一版《最高指令》重构全局状态：拆分为 `playerProfile` / `timeState` / `stats` / `economy` / `classEco`，动态膨胀时间状态机，`src/data` 数据驱动。
