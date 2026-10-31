@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-10-31 · 时间预算系统（Time Budget）落地
+- 重构交互内核：把"无时间成本的点击面板"改为"硬核时间管理"——每个时段有总分钟数预算（`data/schedule.ts` 新增 `NODE_DURATION`：早读 20 / 一节课 40 / 午休 40 / 晚修三节合计 170 等），全局 `timeState.timeLeft` 记录当前时段剩余分钟。
+- `types.ts`：`TimeState` 增 `timeLeft`；`ActionOption` 增 `duration`（行为耗分钟）/ `flavor`（沉浸叙述）/ `fantasy`（走神标记）；新增 `ActionLogEntry`（带时间戳的文字事件流条目）。
+- `data/actions.ts`：所有行为选项绑定 `duration` 与 `flavor`；新增 `FANTASY_LINES`（中二幻想台词池）。
+- `gameStore`：重写 `applyAction`——点击先按 `duration` 扣 `timeLeft`、推入 `actionLog`（时间戳叙述）并结算属性；`timeLeft` 归零则强制推进到下一节点（`advanceTimeOnce` 重置新时段预算）；若 `duration > timeLeft` 推"时间不够了，你只能匆忙写个选择题。"警告并强制结束时段。`advanceNode` / `studySubject`（学/复习扣 15 分钟）同样推"进入时段"系统行与事件流，`reset` 清空 `actionLog`/`fantasyText`。
+- 新增 `addMinutes(hhmm, mins)` 推算事件流时间戳（跨午夜回绕）。
+- UI：新增 `LogPanel.tsx`（文字事件流面板，按 kind 上色：action/fantasy/warn/system，最新在前）；`StatusBar` 顶部加收缩"时间预算条"（剩余/总量，≤25% 变红）；`MainView` 挂载 `LogPanel` 与 `FantasyOverlay`，走神时盖"幻想滤镜"+ 中二台词（约 1.7s 自动清除）；`theme.css` 增时间条 / 日志 / 幻想滤镜样式。
+- 晚修时段预算条以作业池 `EVENING_TOTAL - pool.clock` 为权威（与作业冲刺系统对齐）。
+- `npm run build` 通过（74 模块，TS 严格模式无报错）；冒烟测试覆盖：时段预算初始化、早读 20 分钟两动作耗尽强制推进、时间不够警告、走神幻想触发、晚修 170、studySubject 扣时与事件流、reset 清空。
+
 ## 2026-10-31 · 遗忘曲线系统（Memory Decay）
 - 新增 `data/subjects.ts`（数据驱动）：9 门科目定义（logic/rote/mixed 分类与各自 knowledgeDecay/templateDecay）、初始掌握度、`DECAY_GRACE=7`（宽限期）、`decaySubject`/`scanSubjects`（宽限后乘性衰减，每日跨天全局扫描）、`subjectTier`（含积灰阈值）、`decayFeedback`（7/14/30 天滞后惩罚文案）、`STUDY_GAIN`/`REVIEW_GAIN`（复习比首学快约 50%）、`applyStudy`/`markStudied`/`mostDecayedSubject`/`subjectMasteryAvg`/`buildInitialSubjects`/`SUBJECT_NAMES`。
 - `types.ts` 增 `SubjectData`（subject/category/knowledge/template/lastStudiedDay/decayRate/knowledgeDecay）；`Npc` 增 `remedial`/`slacked`；`GameState` 增 `subjects` 与 `studySubject`。

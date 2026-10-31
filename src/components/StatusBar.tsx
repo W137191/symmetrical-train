@@ -1,5 +1,7 @@
 import { useGameStore } from '../store/gameStore';
-import { WEEKDAY_LABELS } from '../data/schedule';
+import { WEEKDAY_LABELS, NODE_DURATION } from '../data/schedule';
+import { EVENING_TOTAL } from '../data/assignments';
+import { TimeNode } from '../store/types';
 import { burnoutLabel } from '../data/darkside';
 import { termLabel } from '../data/autopilot';
 import { subjectMasteryAvg } from '../data/subjects';
@@ -29,11 +31,18 @@ export function StatusBar() {
   const performance = useGameStore((s) => s.performance);
   const conduct = useGameStore((s) => s.conduct);
   const subjects = useGameStore((s) => s.subjects);
+  const pool = useGameStore((s) => s.assignmentPool);
   const day = useGameStore((s) => s.timeState.day);
   const graduated = useGameStore((s) => s.graduated);
 
   const subjAvg = subjectMasteryAvg(subjects);
   const subjRusty = Object.values(subjects).filter((s) => day - s.lastStudiedDay >= 7).length;
+
+  // 时间预算条：晚修节点以作业池剩余为权威，其余以时段 timeLeft 为权威
+  const inEvening = time.node === TimeNode.EVENING_STUDY;
+  const timeLeft = inEvening && pool.active ? Math.max(0, EVENING_TOTAL - pool.clock) : time.timeLeft;
+  const timeTotal = inEvening ? EVENING_TOTAL : NODE_DURATION[time.node] ?? 1;
+  const timePct = timeTotal > 0 ? Math.max(0, Math.round((timeLeft / timeTotal) * 100)) : 0;
 
   return (
     <header className="status-bar">
@@ -45,6 +54,13 @@ export function StatusBar() {
         </span>
         <span className="status-bar__period">{time.label}</span>
         <span className="status-bar__clock">{time.clock}</span>
+      </div>
+      <div className="timebar">
+        <span className="timebar__label">时段剩余</span>
+        <span className="timebar__track">
+          <span className={`timebar__fill${timePct <= 25 ? ' timebar__fill--low' : ''}`} style={{ width: `${timePct}%` }} />
+        </span>
+        <span className="timebar__text">{timeLeft} / {timeTotal} 分钟</span>
       </div>
       <div className="status-bar__stats">
         {STAT_META.map((m) => (

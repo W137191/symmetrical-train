@@ -7,6 +7,8 @@ import { CommitteePanel } from './CommitteePanel';
 import { RoutinePanel } from './RoutinePanel';
 import { AssignmentPanel } from './AssignmentPanel';
 import { SubjectPanel } from './SubjectPanel';
+import { LogPanel } from './LogPanel';
+import { FantasyOverlay } from './FantasyOverlay';
 
 // 场景占位文案：不同时间节点展示不同占位描述（后续接入真实场景/事件）
 const SCENE_TEXT: Partial<Record<TimeNode, string>> = {
@@ -23,15 +25,16 @@ const SCENE_TEXT: Partial<Record<TimeNode, string>> = {
   [TimeNode.WEEKEND]: '难得的放风，空气里有自由的味道。',
 };
 
-// 中间主视图：场景占位图（含睡前冥想碎片）+ 活动中心占位模块
+// 中间主视图：场景占位图（含睡前冥想碎片）+ 文字事件流 + 活动中心占位模块
 export function MainView() {
   const time = useGameStore((s) => s.timeState);
   const meditation = useGameStore((s) => s.meditation);
+  const fantasyText = useGameStore((s) => s.fantasyText);
   const text = SCENE_TEXT[time.node] ?? '场景占位图（待接入）。';
 
   return (
     <main className="main-view">
-      <section className="scene">
+      <section className={`scene${fantasyText ? ' scene--fantasy' : ''}`}>
         <div className="scene__title">{time.label}</div>
         <div className="scene__art" aria-hidden>
           {/* 占位插画：草稿纸上的简笔教室（内联 SVG，不引图标库） */}
@@ -50,6 +53,7 @@ export function MainView() {
         )}
       </section>
 
+      <LogPanel />
       <ActivityCenter />
       <NpcPanel />
       <CommitteePanel />
@@ -57,6 +61,7 @@ export function MainView() {
       <RoutinePanel />
       <SubjectPanel />
       <AssignmentPanel />
+      <FantasyOverlay />
     </main>
   );
 }

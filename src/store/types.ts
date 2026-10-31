@@ -36,9 +36,10 @@ export interface TimeState {
   weekday: number;     // 1=周一 ... 7=周日
   node: TimeNode;      // 当前时间节点（枚举）
   nodeIndex: number;   // 在当日日程中的序号
-  clock: string;       // 显示时刻
+  clock: string;       // 显示时刻（时段起始）
   label: string;       // 当前节点显示名
   isWeekend: boolean;
+  timeLeft: number;    // 当前时段剩余可支配分钟（时间预算；归零强制推进）
 }
 
 // 生理 / 心理属性（0-100，fatigue/stress 越高越差）
@@ -218,6 +219,16 @@ export interface LogEntry {
   node: TimeNode;
   label: string;
   text: string;
+}
+
+// 文字事件流条目：手动游玩时每个"消耗时间"的行为推一条带时间戳的沉浸叙述
+export interface ActionLogEntry {
+  day: number;
+  clock: string;       // 行为发生时刻 HH:MM（由时段起始时刻 + 已消耗分钟推算）
+  timeLeft: number;    // 行为后该时段剩余分钟
+  nodeLabel: string;   // 当前时段名（如 早读）
+  kind: 'action' | 'fantasy' | 'warn' | 'system';
+  text: string;        // 沉浸叙述文本
 }
 
 // 高中回忆录（终局）：汇总三年作息模板、关键抉择与人际矩阵

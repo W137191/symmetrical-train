@@ -109,6 +109,35 @@ export function getDaySchedule(grade: Grade, classType: ClassType, weekday: numb
 
 export const WEEKDAY_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
+// ===== 时间预算：每个时段的总可分配分钟数（硬核时间管理的核心数值，集中在此）=====
+// 一节课约 40 分钟；早读 20 分钟；晚修三节合计 170 分钟（与作业池 EVENING_TOTAL 对齐）。
+export const NODE_DURATION: Record<TimeNode, number> = {
+  [TimeNode.WAKE_UP]: 20,
+  [TimeNode.MORNING_READ]: 20,
+  [TimeNode.CLASS_MORNING]: 40,
+  [TimeNode.FLAG_CEREMONY]: 10,
+  [TimeNode.MORNING_RUN]: 20,
+  [TimeNode.LUNCH]: 30,
+  [TimeNode.NOON_BREAK]: 40,
+  [TimeNode.CLASS_AFTERNOON]: 40,
+  [TimeNode.SUBJECT_STUDY]: 45,
+  [TimeNode.EVENING_EXERCISE]: 40,
+  [TimeNode.EVENING_STUDY]: 170, // 三节晚修合计，与作业池 EVENING_TOTAL 对齐
+  [TimeNode.LIGHTS_OUT]: 20,
+  [TimeNode.WEEKEND]: 120,
+};
+
+// 在 "HH:MM" 时刻上累加分钟，返回新的 "HH:MM"（用于文字事件流的时间戳推算）
+export function addMinutes(hhmm: string, mins: number): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m) return hhmm;
+  let total = parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + mins;
+  if (total < 0) total = 0;
+  const h = Math.floor(total / 60) % 24;
+  const mm = total % 60;
+  return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
 // 年级随天数推进（简化校历：每 10 天升一级，驱动日程膨胀与分科触发）
 export function gradeFromDay(day: number): Grade {
   if (day <= 10) return '高一上';

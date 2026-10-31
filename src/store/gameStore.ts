@@ -4,10 +4,10 @@ import {
   type ClassEco, type MeditationFragment, type Grade, type ClassType, type NpcNetwork,
   type Physiology, type PendingEvent, type Performance, type SpaceState,
   type CommitteeState, type ConductState, type RoutinePlan, type LogEntry, type MemoirData,
-  type AssignmentPool, type AssignmentEvent, type SubjectData,
+  type AssignmentPool, type AssignmentEvent, type SubjectData, type ActionLogEntry,
 } from './types';
-import { getDaySchedule, WEEKDAY_LABELS, gradeFromDay } from '../data/schedule';
-import { NODE_ACTIONS, type ActionOption } from '../data/actions';
+import { getDaySchedule, WEEKDAY_LABELS, gradeFromDay, NODE_DURATION, addMinutes } from '../data/schedule';
+import { NODE_ACTIONS, FANTASY_LINES, type ActionOption } from '../data/actions';
 import {
   GAME_OVER_DAY, pickRoutineAction, buildMemoir,
 } from '../data/autopilot';
@@ -188,6 +188,7 @@ function buildTimeState(grade: Grade, classType: ClassType, day: number, weekday
   return {
     day, weekday, node: entry.node, nodeIndex: 0,
     clock: entry.clock, label: entry.label, isWeekend: entry.node === TimeNode.WEEKEND,
+    timeLeft: NODE_DURATION[entry.node],
   };
 }
 
@@ -218,6 +219,32 @@ const NODE_LABEL: Partial<Record<TimeNode, string>> = {
   [TimeNode.WEEKEND]: '周末',
 };
 
+// 进入某时段时的系统叙述（文字事件流的"场景切换"行）
+const NODE_ENTRY_TEXT: Partial<Record<TimeNode, string>> = {
+  [TimeNode.WAKE_UP]: '闹钟炸响，新的一天被强行开机。',
+  [TimeNode.MORNING_READ]: '晨光漫进教室，早读开始了。',
+  [TimeNode.CLASS_MORNING]: '上午的课程一节接一节压过来。',
+  [TimeNode.FLAG_CEREMONY]: '全校挤在操场，国旗在风里展开。',
+  [TimeNode.MORNING_RUN]: '大课间，跑操的鼓点敲在操场上。',
+  [TimeNode.LUNCH]: '下课铃一响，食堂方向涌起人流。',
+  [TimeNode.NOON_BREAK]: '午休铃响，世界压低了音量。',
+  [TimeNode.CLASS_AFTERNOON]: '下午的困意像潮水，一波接一波。',
+  [TimeNode.SUBJECT_STUDY]: '某科老师背着手在过道里踱步，自由但不完全。',
+  [TimeNode.EVENING_EXERCISE]: '一张小测卷拍在桌上，倒计时开始。',
+  [TimeNode.EVENING_STUDY]: '晚修的日光灯惨白，笔尖沙沙。',
+  [TimeNode.LIGHTS_OUT]: '灯灭了。八张床，没有人拉床帘。',
+  [TimeNode.WEEKEND]: '难得的放风，空气里有自由的味道。',
+};
+
+// 生成一条"进入时段"的系统日志（手动推进节点时推入文字事件流）
+function makeNodeEntry(state: GameState, adv: Partial<GameState>): ActionLogEntry {
+  const ts = adv.timeState ?? state.timeState;
+  return {
+    day: ts.day, clock: ts.clock, timeLeft: ts.timeLeft, nodeLabel: ts.label,
+    kind: 'system', text: NODE_ENTRY_TEXT[ts.node] ?? `你进入了${ts.label}。`,
+  };
+}
+
 // ===== 纯净时间推进：把 advanceNode 的逻辑抽成无副作用函数，供手动与自动托管共用 =====
 function advanceTimeOnce(state: GameState): Partial<GameState> {
   const { classType } = state.playerProfile;
@@ -237,6 +264,7 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
       clock: entry.clock,
       label: entry.label,
       isWeekend: entry.node === TimeNode.WEEKEND,
+      timeLeft: NODE_DURATION[entry.node],
     };
     const meditation = entry.node === TimeNode.LIGHTS_OUT
       ? pickFragment(state.timeState.day, state.stats)
@@ -276,6 +304,7 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
     node: entry.node, nodeIndex: 0,
     clock: entry.clock, label: entry.label,
     isWeekend: entry.node === TimeNode.WEEKEND,
+    timeLeft: NODE_DURATION[entry.node],
   };
   // 逢 10 天一次月考：依据本月状态结算成绩与排名（选科方向加权）
   let performance: Performance = state.performance;
@@ -482,6 +511,8 @@ interface GameState {
   autoPilotMode: boolean;          // 是否已设置并启用作息模板（托管模式）
   currentRoutinePlan: RoutinePlan | null; // 当前周作息模板
   logStream: LogEntry[];           // 托管 / 快进时生成的日志流（最新在前，上限 200）
+  actionLog: ActionLogEntry[];     // 手动游玩的文字事件流（沉浸叙述，最新在后，上限 80）
+  fantasyText: string | null;      // 走神 / 发呆触发的幻想台词（UI 以滤镜呈现，短暂显示）
   paused: boolean;                 // 自动运行是否被强制中断（事件 / QTE / 晚练冲刺）
   pausedReason: string;            // 中断原因标签（供 UI 提示）
   graduated: boolean;              // 是否已走到三年终点（毕业）
@@ -490,6 +521,7 @@ interface GameState {
 
   advanceNode: () => void;
   applyAction: (opt: ActionOption) => void;
+  clearFantasy: () => void;        // 清除走神 / 发呆的幻想台词（UI 计时后调用）
   runActivity: (id: string) => void;
   resolveQte: (success: boolean) => void;
   resolveEvent: (index: number) => void;
@@ -541,20 +573,67 @@ export const useGameStore = create<GameState>((set, get) => ({
   autoPilotMode: false,
   currentRoutinePlan: null,
   logStream: [],
+  actionLog: [],
+  fantasyText: null,
   paused: false,
   pausedReason: '',
   graduated: false,
   memoir: null,
   assignmentPool: INITIAL_ASSIGNMENT,
 
-  advanceNode: () => set((state) => ({ ...advanceTimeOnce(state), paused: false, pausedReason: '' })),
+  advanceNode: () => set((state) => {
+    const adv = advanceTimeOnce(state);
+    const entry = makeNodeEntry(state, adv);
+    return { ...adv, paused: false, pausedReason: '', actionLog: [...state.actionLog, entry].slice(-80) };
+  }),
 
+  // 手动行为：消耗时段剩余时间（duration），推入文字事件流；时段耗尽则强制推进到下一节点。
   applyAction: (opt) => {
-    // 1) 应用行为效果（属性 / 经济 / 冲动累积 / 作弊判定）
-    set((state) => applyActionEffects(state, opt));
-    // 2) 推进时间节点（消耗时间；可能触发阻塞事件）
-    get().advanceNode();
+    set((state) => {
+      if (state.pendingEvent) return {}; // 有阻塞事件时操作栏被占用，行为无效
+      const dur = opt.duration ?? 0;
+      const left = state.timeState.timeLeft;
+      const ts0 = state.timeState;
+
+      // 时间不够：只能匆忙完成一个最小动作，时段强制结束
+      if (dur > left) {
+        const ts = addMinutes(ts0.clock, left);
+        const warn: ActionLogEntry = {
+          day: ts0.day, clock: ts, timeLeft: 0, nodeLabel: ts0.label,
+          kind: 'warn', text: '时间不够了，你只能匆忙写个选择题。',
+        };
+        const adv = advanceTimeOnce({ ...state, timeState: { ...ts0, timeLeft: 0 } });
+        const entry = makeNodeEntry(state, adv);
+        return { ...adv, paused: false, pausedReason: '', actionLog: [...state.actionLog, warn, entry].slice(-80), fantasyText: null };
+      }
+
+      // 正常：先结算行为效果（属性 / 经济 / 冲动 / 作弊）
+      const eff = applyActionEffects(state, opt);
+      const newLeft = left - dur;
+      const ts = addMinutes(ts0.clock, dur);
+      const fantasyLine = opt.fantasy
+        ? FANTASY_LINES[Math.floor(Math.random() * FANTASY_LINES.length)]
+        : null;
+      const line = opt.flavor ?? `你${opt.label}。`;
+      const text = fantasyLine ? `${line}（${fantasyLine}）` : line;
+      const logEntry: ActionLogEntry = {
+        day: ts0.day, clock: ts, timeLeft: newLeft, nodeLabel: ts0.label,
+        kind: opt.fantasy ? 'fantasy' : 'action', text,
+      };
+
+      // 时段耗尽：强制推进到下一节点
+      if (newLeft <= 0) {
+        const adv = advanceTimeOnce({ ...state, ...eff, timeState: { ...ts0, timeLeft: 0 } });
+        const entry = makeNodeEntry(state, adv);
+        return { ...adv, ...eff, paused: false, pausedReason: '', actionLog: [...state.actionLog, logEntry, entry].slice(-80), fantasyText: fantasyLine };
+      }
+
+      return { ...eff, timeState: { ...ts0, timeLeft: newLeft }, actionLog: [...state.actionLog, logEntry].slice(-80), fantasyText: fantasyLine };
+    });
   },
+
+  // 走神 / 发呆的幻想台词由 UI 计时后清除（避免一直盖在画面上）
+  clearFantasy: () => set({ fantasyText: null }),
 
   // 活动中心：执行某项活动。无风险活动直接结算；有风险活动先掷骰判定是否被查，
   // 被查则进入隐蔽 QTE（由 UI 倒计时，玩家点"隐蔽"决定成败）。
@@ -985,20 +1064,49 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().advanceNode(); // 进入熄灯节点
   },
 
-  // 遗忘曲线系统：学习 / 复习某科目。回写 lastStudiedDay 到当日，提升掌握度；消耗当前自习时段。
+  // 遗忘曲线系统：学习 / 复习某科目。回写 lastStudiedDay 到当日，提升掌握度；消耗当前时段约 15 分钟。
   studySubject: (subjectId, mode) =>
     set((state) => {
       const s = state.subjects[subjectId];
       if (!s) return {};
-      const subjects = markStudied(state.subjects, subjectId, mode, state.timeState.day);
+      const dur = 15;
+      const left = state.timeState.timeLeft;
+      const ts0 = state.timeState;
+      const subjects = markStudied(state.subjects, subjectId, mode, ts0.day);
       const stats: Stats = {
         ...state.stats,
-        fatigue: clamp(state.stats.fatigue + 6),
-        focus: clamp(state.stats.focus - 3),
+        fatigue: clamp(state.stats.fatigue + (mode === 'study' ? 6 : 4)),
+        focus: clamp(state.stats.focus - (mode === 'study' ? 3 : 2)),
       };
-      return { subjects, stats };
+
+      // 时间不够：只能匆匆翻两页，时段强制结束
+      if (dur > left) {
+        const ts = addMinutes(ts0.clock, left);
+        const warn: ActionLogEntry = {
+          day: ts0.day, clock: ts, timeLeft: 0, nodeLabel: ts0.label,
+          kind: 'warn', text: '时间不够了，你只能匆匆翻两页笔记。',
+        };
+        const adv = advanceTimeOnce({ ...state, subjects, stats, timeState: { ...ts0, timeLeft: 0 } });
+        const entry = makeNodeEntry(state, adv);
+        return { ...adv, subjects, stats, paused: false, pausedReason: '', actionLog: [...state.actionLog, warn, entry].slice(-80) };
+      }
+
+      const newLeft = left - dur;
+      const ts = addMinutes(ts0.clock, dur);
+      const text = mode === 'study'
+        ? `你对着${s.subject}死磕了十五分钟，知识点又啃下一块。`
+        : `你翻回${s.subject}的旧笔记，模板慢慢回笼。`;
+      const logEntry: ActionLogEntry = {
+        day: ts0.day, clock: ts, timeLeft: newLeft, nodeLabel: ts0.label, kind: 'action', text,
+      };
+      if (newLeft <= 0) {
+        const adv = advanceTimeOnce({ ...state, subjects, stats, timeState: { ...ts0, timeLeft: 0 } });
+        const entry = makeNodeEntry(state, adv);
+        return { ...adv, subjects, stats, paused: false, pausedReason: '', actionLog: [...state.actionLog, logEntry, entry].slice(-80) };
+      }
+      return { subjects, stats, timeState: { ...ts0, timeLeft: newLeft }, actionLog: [...state.actionLog, logEntry].slice(-80) };
     }),
-  // 注：studySubject 不在此处 advanceNode，交由 UI 在自习类节点调用后由 ActionBar 推进，避免重复推进。
+  // 注：studySubject 消耗时段剩余时间并推入事件流；时段耗尽时由本函数内部强制推进节点。
 
   // ===== 时间托管与快进系统：动作 =====
 
@@ -1085,6 +1193,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       autoPilotMode: false,
       currentRoutinePlan: null,
       logStream: [],
+      actionLog: [],
+      fantasyText: null,
       paused: false,
       pausedReason: '',
       graduated: false,

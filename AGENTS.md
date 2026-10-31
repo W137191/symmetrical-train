@@ -132,3 +132,4 @@
 - [x] 时间托管与快进系统（Auto-Pilot：周作息模板 + 一键托管日 + 日/周快进 + 日志流；晚练/晚修/事件/QTE 强制交还手动；毕业生成《高中回忆录》；RoutinePanel）
 - [x] 作业处理与任务分配系统（晚修专项：动态债务池 forced/self/review；三节精力切片 100%/80%/50% 与疲劳倍率；卡题死磕/跳过事件；死线狂暴警告；抄作业隐蔽判定 COPY_DETECT + 糊弄学；下一天课代表收作业 + 老师批改结算应激/约谈；AssignmentPanel + 【作业面板】UI + 死磕 QTE / 抄作业判定逻辑）
 - [x] 遗忘曲线系统（Memory Decay）：每科双维度掌握度（知识点 knowledge 慢忘 / 答题模板 template 快忘，文科背诵衰减最快）；连续 7 天未学触发衰减（宽限期后乘性下滑，政史英雪崩最剧：7天微降→14天一知半解→30天形同虚设积灰）；滞后惩罚仅给文字/灰尘反馈不显数值；复习比首学快约 50% 回升；月考 avgMastery 折入总分（核心压力源）；NPC 同辈遗忘（摆烂→补救，观察可得）；SubjectData 增 lastStudiedDay/decayRate/knowledgeDecay，跨天全局扫描所有科目衰减
+- [x] 时间预算系统（Time Budget）：重构交互内核为"硬核时间管理"——`TimeState.timeLeft` 记录当前时段剩余分钟，`data/schedule.ts` 的 `NODE_DURATION` 定义各时段总预算（早读 20 / 一节课 40 / 午休 40 / 晚修三节 170 等）；`ActionOption` 绑定 `duration`（行为耗分钟）；`applyAction` 点击扣时+推文字事件流、归零强制推进、时长不够弹"匆忙写选择题"警告；`ActionLogEntry` 文字事件流（LogPanel）+ 顶部收缩时间预算条（StatusBar）+ 走神幻想滤镜（FantasyOverlay）；`studySubject` 学/复习扣 15 分钟并事件流

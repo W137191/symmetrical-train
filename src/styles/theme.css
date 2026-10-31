@@ -1027,3 +1027,70 @@ body {
   font-size: 11.5px; color: #8a6d3b; line-height: 1.6; margin-top: 4px;
   border-left: 3px solid var(--pen-red); padding-left: 6px;
 }
+
+/* ===== 时间预算条（顶部状态栏） ===== */
+.timebar {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; color: var(--ink-soft);
+}
+.timebar__label { flex: 0 0 auto; }
+.timebar__track {
+  flex: 1; height: 10px; background: #e6e1d3;
+  border: 1px solid var(--ink-soft); position: relative; overflow: hidden;
+}
+.timebar__fill {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  background: var(--accent); transition: width 0.35s ease;
+}
+.timebar__fill--low { background: var(--pen-red); } /* 剩余不足 25% 变红警示 */
+.timebar__text { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+
+/* ===== 文字事件流（Log） ===== */
+.log {
+  border: 1px solid var(--border); border-left: 3px solid var(--pen-red);
+  background: var(--paper); padding: 10px 12px; margin-bottom: 12px;
+}
+.log__title {
+  font-size: 12.5px; font-weight: 700; color: var(--ink);
+  letter-spacing: 1px; margin-bottom: 6px;
+}
+.log__empty { font-size: 12px; color: var(--ink-soft); margin: 0; line-height: 1.7; }
+.log__list {
+  list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.log__item {
+  font-size: 12.5px; line-height: 1.6; color: var(--ink);
+  display: flex; gap: 6px; align-items: baseline;
+}
+.log__clock {
+  flex: 0 0 auto; color: var(--ink-soft); font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+}
+.log__text { flex: 1; }
+.log__item--system { color: var(--accent); font-style: italic; }
+.log__item--fantasy { color: #7a4fb0; font-weight: 600; }
+.log__item--warn { color: var(--pen-red); font-weight: 600; }
+.log__item--action { color: var(--ink); }
+
+/* ===== 走神 / 发呆 幻想滤镜 ===== */
+.scene--fantasy .scene__svg { filter: hue-rotate(40deg) saturate(1.6) blur(0.4px); }
+.scene--fantasy .scene__text,
+.scene--fantasy .scene__title { filter: blur(0.6px); opacity: 0.7; }
+
+.fantasy {
+  position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at center, rgba(60,30,90,0.55), rgba(20,10,30,0.85));
+  backdrop-filter: blur(2px) saturate(1.4) hue-rotate(30deg);
+  pointer-events: none; animation: fantasy-in 0.18s ease-out;
+}
+@keyframes fantasy-in { from { opacity: 0; } to { opacity: 1; } }
+.fantasy__frame {
+  text-align: center; padding: 24px 28px;
+  border: 1px dashed rgba(255,255,255,0.5); background: rgba(0,0,0,0.25);
+}
+.fantasy__line {
+  font-size: 20px; font-weight: 700; color: #ffd9f4; letter-spacing: 1px;
+  text-shadow: 0 0 8px rgba(200,120,255,0.8);
+}
+.fantasy__sub { margin-top: 10px; font-size: 12px; color: rgba(255,255,255,0.7); }
