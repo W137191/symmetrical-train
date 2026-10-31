@@ -974,3 +974,56 @@ body {
   text-align: center;
   padding: 8px;
 }
+
+/* ===== 学科掌握度 · 遗忘曲线面板 ===== */
+.subj {
+  border: 1px solid var(--ink-soft);
+  background: var(--paper);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.subj__title {
+  font-size: 14px; font-weight: 600; color: var(--ink);
+  display: flex; justify-content: space-between; align-items: baseline;
+  border-bottom: 1px dashed var(--ink-soft); padding-bottom: 6px; margin-bottom: 8px;
+}
+.subj__summary { font-size: 12px; font-weight: 400; color: var(--pen-red); }
+.subj__hint { font-size: 12px; color: var(--ink-soft); line-height: 1.7; margin: 0 0 10px; }
+.subj__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 560px) { .subj__list { grid-template-columns: 1fr; } }
+.subj__item {
+  position: relative; border: 1px solid var(--ink-soft); padding: 8px 10px;
+  background: #fff; overflow: hidden;
+}
+.subj__item--dust {
+  background:
+    repeating-linear-gradient(45deg, rgba(140,130,110,0.10) 0 6px, transparent 6px 12px);
+  border-color: #b9ad8e;
+}
+.subj__head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
+.subj__name { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.subj__cat { font-size: 10.5px; color: var(--ink-soft); border: 1px solid var(--ink-soft); padding: 0 4px; border-radius: 2px; }
+.subj__tier { margin-left: auto; font-size: 11px; color: var(--pen-red); }
+.subj__bars { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.subj__bar { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-soft); }
+.subj__bar-label { width: 34px; flex: 0 0 auto; }
+.subj__bar-track { flex: 1; height: 7px; background: #eee; border: 1px solid var(--ink-soft); position: relative; }
+.subj__bar-fill { position: absolute; left: 0; top: 0; bottom: 0; }
+.subj__bar-fill--k { background: #6a86b8; }   /* 知识点：冷色 */
+.subj__bar-fill--t { background: var(--pen-red); }  /* 模板：红笔 */
+.subj__feedback {
+  font-size: 11.5px; color: #8a6d3b; line-height: 1.6;
+  border-left: 3px solid var(--pen-red); padding-left: 6px; margin-bottom: 6px;
+}
+.subj__dust {
+  position: absolute; top: 6px; right: 8px; font-size: 10px; color: #9b8e6e;
+  letter-spacing: 2px; opacity: 0.8;
+}
+.subj__actions { display: flex; gap: 6px; align-items: center; }
+.subj__done { font-size: 11px; color: var(--ink-soft); }
+
+/* NPC 观察：遗忘补救提示 */
+.npc__observe {
+  font-size: 11.5px; color: #8a6d3b; line-height: 1.6; margin-top: 4px;
+  border-left: 3px solid var(--pen-red); padding-left: 6px;
+}

@@ -4,7 +4,7 @@ import {
   type ClassEco, type MeditationFragment, type Grade, type ClassType, type NpcNetwork,
   type Physiology, type PendingEvent, type Performance, type SpaceState,
   type CommitteeState, type ConductState, type RoutinePlan, type LogEntry, type MemoirData,
-  type AssignmentPool, type AssignmentEvent,
+  type AssignmentPool, type AssignmentEvent, type SubjectData,
 } from './types';
 import { getDaySchedule, WEEKDAY_LABELS, gradeFromDay } from '../data/schedule';
 import { NODE_ACTIONS, type ActionOption } from '../data/actions';
@@ -16,11 +16,14 @@ import {
   STUCK_FIGHT_SUCCESS, STUCK_FIGHT_GAIN, COPY_DETECT, generateAssignments, STUCK_EVENT,
   COPY_CAUGHT_EVENT, MEETING_EVENT, gradeAssignmentSummary, blockOf,
 } from '../data/assignments';
-import { INITIAL_NPC_NETWORK, makeGossip } from '../data/npcs';
+import { INITIAL_NPC_NETWORK, makeGossip, tickNpcForgetting } from '../data/npcs';
 import { ACTIVITIES, type ActivityDef } from '../data/activities';
 import { PHYSIO, IMPULSE_EVENT, STOMACH_EVENT } from '../data/physiology';
 import { TRACK_CHOICE_EVENT } from '../data/track';
 import { runExam } from '../data/exam';
+import {
+  buildInitialSubjects, scanSubjects, markStudied, subjectMasteryAvg,
+} from '../data/subjects';
 import { buildRomanceEvent, ROMANCE_THRESHOLD } from '../data/romance';
 import { LOCATIONS, calcCollapseRisk, DESK_STABILITY_DECAY, DESK_STABILITY_RECOVER, DESK_COLLAPSE_EVENT } from '../data/space';
 import {
@@ -42,6 +45,7 @@ const INITIAL_ECONOMY: Economy = { mealCard: 200, cash: 50 };
 const INITIAL_CLASSECO: ClassEco = { classType: '平行班', avgScore: 460, teacherPressure: 30, rank: 0, cohesion: 50 };
 const INITIAL_PHYSIOLOGY: Physiology = { impulse: 20, stomach: 100, burnout: 0, burnoutStage: 0 };
 const INITIAL_PERFORMANCE: Performance = { score: 460, rank: 25 };
+const INITIAL_SUBJECTS: Record<string, SubjectData> = buildInitialSubjects();
 const INITIAL_SPACE: SpaceState = {
   currentLocationId: 'classroom',
   desk: { stability: 80, books: 12 },
@@ -264,7 +268,8 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
   };
   // 睡眠恢复冲动 / 胃健康，再结算情绪耗竭（睡得好则消退）
   const physiology = tickBurnout(stats, recoverPhysiology(state, stats));
-  const npcNetwork = tickNpcNetwork(state.npcNetwork);
+  const npcNetwork = tickNpcForgetting(tickNpcNetwork(state.npcNetwork));
+  const subjects = scanSubjects(state.subjects, day); // 遗忘曲线：每次进入新一天，全局扫描所有科目衰减
   const profile: PlayerProfile = { ...state.playerProfile, grade: newGrade };
   const timeState: TimeState = {
     day, weekday,
@@ -276,7 +281,7 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
   let performance: Performance = state.performance;
   let examEvent: PendingEvent | null = null;
   if (day % 10 === 0) {
-    const r = runExam(state.stats, profile.track, state.classEco.avgScore, day);
+    const r = runExam(state.stats, profile.track, state.classEco.avgScore, day, subjectMasteryAvg(state.subjects));
     performance = r.performance;
     examEvent = r.event;
   }
@@ -325,7 +330,7 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
   }
   return {
     timeState, stats, economy, physiology, npcNetwork: npcNetworkGraded, playerProfile: profile,
-    performance, committee, assignmentPool: poolGraded,
+    performance, committee, assignmentPool: poolGraded, subjects,
     ...(evMutable ? { pendingEvent: evMutable } : {}), romanceNpcId, space, meditation: null,
   };
 }
@@ -458,6 +463,7 @@ interface GameState {
   npcNetwork: NpcNetwork;          // NPC 名册与关系网（沙盒核心）
   physiology: Physiology;          // 生理限制器（冲动 / 胃健康）
   performance: Performance;        // 学业表现（总分 / 班级排名）
+  subjects: Record<string, SubjectData>; // 遗忘曲线系统：各科双维度掌握度与衰减追踪
   playerRelations: Record<string, number>; // 玩家对各 NPC 的好感（-100~100，0 起）
   romanceDone: string[];           // 已处理过恋爱事件的 NPC id（避免重复触发）
   romanceNpcId: string | null;     // 当前恋爱事件对应的 NPC id（结算时定向处理）
@@ -504,6 +510,8 @@ interface GameState {
   doAssignment: (actionId: string, taskId?: string) => void; // 写/糊弄/抄/复习/趴
   resolveAssignmentEvent: (index: number) => void; // 结算卡题 / 抄作业被发现
   settleEvening: () => void;                      // 交作业并结束晚修
+  // 遗忘曲线系统：学习 / 复习（回写 lastStudiedDay，提升掌握度）
+  studySubject: (subjectId: string, mode: 'study' | 'review') => void;
   beginGame: (profile: { mbti: string; hidden: Record<string, number> }) => void;
   reset: () => void;
 }
@@ -517,6 +525,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   npcNetwork: INITIAL_NPC_NETWORK,
   physiology: INITIAL_PHYSIOLOGY,
   performance: INITIAL_PERFORMANCE,
+  subjects: INITIAL_SUBJECTS,
   playerRelations: {},
   romanceDone: [],
   romanceNpcId: null,
@@ -825,7 +834,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (state.timeState.node !== TimeNode.EVENING_STUDY) return {};
       if (state.assignmentPool.active) return {};
       if (state.assignmentPool.generatedDay === state.timeState.day) return {};
-      const tasks = generateAssignments(state.timeState.day, state.economy.cash);
+      const tasks = generateAssignments(state.timeState.day, state.economy.cash, state.subjects);
       return {
         assignmentPool: {
           ...state.assignmentPool, active: true, generatedDay: state.timeState.day,
@@ -847,6 +856,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       const poolNext: AssignmentPool = { ...pool, tasks: pool.tasks.map((t) => ({ ...t })) };
       let newEvent: AssignmentEvent | null = null;
       let stuckTaskId: string | null = null;
+      let studiedSubject: string | null = null;  // 本次动作实际触及的真实科目（用于回写掌握度）
+      let studyMode: 'study' | 'review' | null = null;
 
       if (actionId === 'rest') {
         stats.fatigue = clamp(stats.fatigue - 12);
@@ -855,6 +866,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       } else if (actionId === 'review') {
         const t = poolNext.tasks.find((x) => x.id === taskId) ?? poolNext.tasks.find((x) => x.type === 'review');
         if (t && t.status === 'pending') { t.done = Math.min(t.total, t.done + cost * 0.8); if (t.done >= t.total) t.status = 'done'; }
+        if (t && state.subjects[t.subject]) { studiedSubject = t.subject; studyMode = 'review'; }
         stats.focus = clamp(stats.focus - 1);
         poolNext.clock += cost;
       } else {
@@ -869,6 +881,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           stats.fatigue = clamp(stats.fatigue + Math.round(6 * fatMult));
           poolNext.mastery = clamp(poolNext.mastery + Math.round(2 * eff));
           if (t.done >= t.total) t.status = 'done';
+          if (state.subjects[t.subject]) { studiedSubject = t.subject; studyMode = 'study'; }
           if (HARD_SUBJECTS.has(t.subject) && Math.random() < STUCK_CHANCE) {
             newEvent = STUCK_EVENT; stuckTaskId = t.id;
           }
@@ -897,9 +910,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         (t) => t.type === 'forced' && t.status === 'pending' && t.done < t.total,
       );
       if (remaining <= 30 && incompleteForced) poolNext.deathline = true;
-      if (newEvent) { poolNext.event = newEvent; poolNext.stuckTaskId = stuckTaskId; return { stats, assignmentPool: poolNext }; }
+      const newSubjects = studiedSubject && studyMode
+        ? markStudied(state.subjects, studiedSubject, studyMode, state.timeState.day)
+        : null;
+      if (newEvent) {
+        poolNext.event = newEvent; poolNext.stuckTaskId = stuckTaskId;
+        return { stats, assignmentPool: poolNext, ...(newSubjects ? { subjects: newSubjects } : {}) };
+      }
       ended = poolNext.clock >= EVENING_TOTAL;
-      return { stats, assignmentPool: { ...poolNext, active: !ended } };
+      return { stats, assignmentPool: { ...poolNext, active: !ended }, ...(newSubjects ? { subjects: newSubjects } : {}) };
     });
     if (!applied) return;
     if (ended) get().advanceNode(); // 22:20 自动结算：推进到熄灯
@@ -965,6 +984,21 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
     get().advanceNode(); // 进入熄灯节点
   },
+
+  // 遗忘曲线系统：学习 / 复习某科目。回写 lastStudiedDay 到当日，提升掌握度；消耗当前自习时段。
+  studySubject: (subjectId, mode) =>
+    set((state) => {
+      const s = state.subjects[subjectId];
+      if (!s) return {};
+      const subjects = markStudied(state.subjects, subjectId, mode, state.timeState.day);
+      const stats: Stats = {
+        ...state.stats,
+        fatigue: clamp(state.stats.fatigue + 6),
+        focus: clamp(state.stats.focus - 3),
+      };
+      return { subjects, stats };
+    }),
+  // 注：studySubject 不在此处 advanceNode，交由 UI 在自习类节点调用后由 ActionBar 推进，避免重复推进。
 
   // ===== 时间托管与快进系统：动作 =====
 
@@ -1036,6 +1070,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       npcNetwork: INITIAL_NPC_NETWORK,
       physiology: INITIAL_PHYSIOLOGY,
       performance: INITIAL_PERFORMANCE,
+      subjects: INITIAL_SUBJECTS,
       playerRelations: {},
       romanceDone: [],
       romanceNpcId: null,

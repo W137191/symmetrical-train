@@ -1,4 +1,5 @@
 import type { NpcNetwork, Npc } from '../store/types';
+import { SUBJECT_NAMES } from './subjects';
 
 // 初始 NPC 名册与关系网（数据驱动；后续由自动社交 / 八卦系统演化）
 // 番号鄙视链与班级生态见 README 第二节；relations 为对其他 NPC 的关系值（-100~100）
@@ -31,4 +32,37 @@ export function makeGossip(npcs: Npc[]): string {
   const tpl = GOSSIP_POOL[Math.floor(Math.random() * GOSSIP_POOL.length)];
   const pick = (): string => (npcs[Math.floor(Math.random() * npcs.length)]?.name ?? '某人');
   return tpl.replace('{a}', pick()).replace('{b}', pick()).replace('{c}', pick());
+}
+
+// 遗忘曲线的同辈压力：NPC 也会摆烂遗忘、再疯狂补救（克制、校园日常）
+// 每日跨天调用一次：小概率让某 NPC 开始遗忘某科（remedial），其补救状态偶尔补回或持续暴露
+export function tickNpcForgetting(net: NpcNetwork): NpcNetwork {
+  const npcs: Npc[] = net.npcs.map((n) => ({ ...n }));
+  let gossip: string | null = null;
+  const randSubj = (): string => SUBJECT_NAMES[Math.floor(Math.random() * SUBJECT_NAMES.length)];
+
+  if (Math.random() < 0.12) {
+    // 摆烂：挑一个尚未补救的 NPC，开始遗忘某科
+    const cands = npcs.filter((n) => !n.remedial);
+    if (cands.length) {
+      const n = cands[Math.floor(Math.random() * cands.length)];
+      const subj = randSubj();
+      n.remedial = subj; n.slacked = true;
+      gossip = `${n.name}最近彻底摆烂，连高一的${subj}都快忘光了。`;
+    }
+  } else {
+    // 否则：若有正在补救的，展示其补救中，偶尔补回来
+    const rem = npcs.filter((n) => n.remedial);
+    if (rem.length && Math.random() < 0.5) {
+      const n = rem[Math.floor(Math.random() * rem.length)];
+      if (Math.random() < 0.4) {
+        gossip = `${n.name}终于把落下的${n.remedial}补回来了，松了口气。`;
+        n.remedial = undefined;
+      } else {
+        gossip = `${n.name}在狂翻旧课本，正疯狂补救${n.remedial}。`;
+      }
+    }
+  }
+  const gossips = gossip ? [gossip, ...net.gossips].slice(0, 6) : net.gossips;
+  return { npcs, gossips };
 }

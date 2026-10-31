@@ -41,6 +41,9 @@ export function NpcPanel() {
               <button className="npc__btn" disabled={locked} onClick={() => befriend(n.id)}>
                 搭话
               </button>
+              {n.remedial && (
+                <div className="npc__observe">观察：他高一的{n.remedial}全忘光了，现在正在疯狂补救。</div>
+              )}
             </li>
           );
         })}

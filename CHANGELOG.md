@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 2026-10-31 · 遗忘曲线系统（Memory Decay）
+- 新增 `data/subjects.ts`（数据驱动）：9 门科目定义（logic/rote/mixed 分类与各自 knowledgeDecay/templateDecay）、初始掌握度、`DECAY_GRACE=7`（宽限期）、`decaySubject`/`scanSubjects`（宽限后乘性衰减，每日跨天全局扫描）、`subjectTier`（含积灰阈值）、`decayFeedback`（7/14/30 天滞后惩罚文案）、`STUDY_GAIN`/`REVIEW_GAIN`（复习比首学快约 50%）、`applyStudy`/`markStudied`/`mostDecayedSubject`/`subjectMasteryAvg`/`buildInitialSubjects`/`SUBJECT_NAMES`。
+- `types.ts` 增 `SubjectData`（subject/category/knowledge/template/lastStudiedDay/decayRate/knowledgeDecay）；`Npc` 增 `remedial`/`slacked`；`GameState` 增 `subjects` 与 `studySubject`。
+- `gameStore`：跨天 `advanceTimeOnce` 集成 `scanSubjects`（每科衰减）+ `tickNpcForgetting`（NPC 遗忘）+ 月考传入 `subjectMasteryAvg`（avgMastery 折入总分，使遗忘真正拖累成绩）；新增 `studySubject`（学习/复习回写 lastStudiedDay、提升掌握度，每日每科限一次）；`doAssignment` 写/复习作业回写对应真实科目掌握度；`enterEvening` 将最生锈科目设为复习任务目标。
+- `exam.ts`：`runExam` 增第 5 参 `avgMastery`，按 (avgMastery-60)×0.9 折入总分（核心压力源）。
+- `npcs.ts`：`tickNpcForgetting`（每日小概率让 NPC 摆烂遗忘某科→补救，生成克制八卦）。
+- 新增 `SubjectPanel.tsx`（学科掌握度面板：双维度条/层级/积灰/滞后文案/学习·复习按钮，均掌握与生锈数提示）；`StatusBar` 加学科均掌握与生锈警示；`NpcPanel` 显示 remedial 观察提示；`MainView` 挂载 `SubjectPanel`。
+- `npm run build` 通过（72 模块，TS 严格模式无报错）；冒烟测试覆盖：科目初始化、衰减 7/14/30 区间数值、知识点(逻辑)慢忘对照、学习/复习增益与回写、跨天衰减集成、月考折分、最生锈科目选取、NPC 遗忘触发。
+
 ## 2026-10-31 · 作业处理与任务分配系统（晚修专项）
 - 新增 `types`：`AssignmentTask`（subject/type/name/total/done/deadline/status）、`AssignmentType`(forced|self|review)、`AssignmentStatus`(pending|done|copied|slacked|skipped)、`AssignmentEvent`/`AssignmentEventOption`、`AssignmentPool`（active/generatedDay/clock/block/deathline/tasks/event/stuckTaskId/mastery/lastSettlement）；`GameState` 新增 `assignmentPool` 与 4 个动作（enterEvening / doAssignment / resolveAssignmentEvent / settleEvening）。
 - 新增 `data/assignments.ts`（数据驱动）：晚修三节精力切片 `BLOCK_EFF=[1.0,0.8,0.5]` 与疲劳倍率 `BLOCK_FATIGUE_MULT=[1.0,1.2,1.5]`、`EVENING_TOTAL=170`、`blockOf(clock)`；`generateAssignments(day,cash)` 产出 3-4 条强制作业 + 条件自发(五三/必刷题) + 复习任务（对抗遗忘）；`STUCK_EVENT`(死磕+20min 60%成功或 stress+15) / `COPY_CAUGHT_EVENT`(抄作业被发现) / `MEETING_EVENT`(班主任约谈)；`gradeAssignmentSummary` 下一天批改结算（应激/缺交约谈/表扬）。

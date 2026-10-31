@@ -2,6 +2,7 @@ import { useGameStore } from '../store/gameStore';
 import { WEEKDAY_LABELS } from '../data/schedule';
 import { burnoutLabel } from '../data/darkside';
 import { termLabel } from '../data/autopilot';
+import { subjectMasteryAvg } from '../data/subjects';
 import type { Stats, Physiology } from '../store/types';
 
 // 属性条展示顺序与中文标签（文案集中在此，不在逻辑里散落）
@@ -27,7 +28,12 @@ export function StatusBar() {
   const physiology = useGameStore((s) => s.physiology);
   const performance = useGameStore((s) => s.performance);
   const conduct = useGameStore((s) => s.conduct);
+  const subjects = useGameStore((s) => s.subjects);
+  const day = useGameStore((s) => s.timeState.day);
   const graduated = useGameStore((s) => s.graduated);
+
+  const subjAvg = subjectMasteryAvg(subjects);
+  const subjRusty = Object.values(subjects).filter((s) => day - s.lastStudiedDay >= 7).length;
 
   return (
     <header className="status-bar">
@@ -64,6 +70,8 @@ export function StatusBar() {
       </div>
       <div className="status-bar__academic">
         学业 · 总分 {performance.score} / 750 · 班排 第 {performance.rank} 名
+        {' · '}学科均掌握 {subjAvg}
+        {subjRusty > 0 ? ` · ⚠ ${subjRusty} 科生锈` : ' · 全科在线'}
       </div>
       <div className="status-bar__conduct">
         操行 · 诚信 {conduct.integrity} · 作弊记录 {conduct.cheatStrikes} 次 · 请假 {conduct.leaveDays} 天

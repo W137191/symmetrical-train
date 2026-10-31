@@ -81,6 +81,8 @@ export interface Npc {
   stress: number;                   // 当前压力
   clique: string;                   // 所属小团体
   relations: Record<string, number>; // 对其他 NPC 的关系值（-100~100）
+  remedial?: string;               // 正在补救的科目（遗忘曲线下的同辈压力；观察可得）
+  slacked?: boolean;               // 是否曾假期摆烂导致遗忘
 }
 
 export interface NpcNetwork {
@@ -130,6 +132,18 @@ export interface Performance {
   score: number;   // 当前总分（满分 750）
   rank: number;    // 班级排名（1=最前），0=未排
   lastExam?: { day: number; score: number; delta: number; rank: number };
+}
+
+// ===== 遗忘曲线系统（Memory Decay）：每科双维度掌握度 + 衰减追踪 =====
+// knowledge = 知识点掌握度（逻辑底层，遗忘极慢）；template = 答题模板熟练度（死记硬背，遗忘极快）
+export interface SubjectData {
+  subject: string;          // 科目名
+  category: 'logic' | 'rote' | 'mixed'; // 科目类型（理科逻辑 / 文科背诵 / 文理兼具）
+  knowledge: number;        // 知识点掌握度 0-100
+  template: number;         // 答题模板熟练度 0-100
+  lastStudiedDay: number;   // 上次进行【学习】或【复习】的天数（0=开局前）
+  decayRate: number;        // 答题模板维度衰减速率系数（知识维度另有 knowledgeDecay 慢速常量）
+  knowledgeDecay: number;   // 知识点维度衰减速率系数
 }
 
 // ===== 空间与进度系统（教室/宿舍/小卖部地图与资源点）=====

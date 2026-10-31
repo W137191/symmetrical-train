@@ -1,5 +1,6 @@
 // 作业处理与任务分配系统数据层（数据驱动）：晚修三节精力切片、作业生成、卡题 / 抄作业事件、批改结算
-import type { AssignmentTask, AssignmentEvent } from '../store/types';
+import type { AssignmentTask, AssignmentEvent, SubjectData } from '../store/types';
+import { mostDecayedSubject } from './subjects';
 
 // ===== 晚修三节精力切片（19:10 - 22:20，共 170 分钟可用）=====
 export const EVENING_TOTAL = 170;                 // 晚修可用总分钟
@@ -62,7 +63,10 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 // 生成今日作业：3-4 条强制作业 +（现金够则）1 条自发任务 + 1 条复习任务
-export function generateAssignments(day: number, cash: number): AssignmentTask[] {
+// subjects 传入时，复习任务会指向当前最生锈的真实科目，让"复习"切实对抗遗忘
+export function generateAssignments(
+  day: number, cash: number, subjects?: Record<string, SubjectData>,
+): AssignmentTask[] {
   const forced = shuffle(FORCED_POOL).slice(0, 3 + (Math.random() < 0.5 ? 1 : 0));
   const tasks: AssignmentTask[] = forced.map((t, i) => ({
     id: `${day}_f${i}`, subject: t.subject, type: 'forced', name: t.name,
@@ -75,8 +79,10 @@ export function generateAssignments(day: number, cash: number): AssignmentTask[]
       total: s.total, done:0, deadline: 'none', status: 'pending',
     });
   }
+  const reviewSubject = (subjects && mostDecayedSubject(subjects)) || '复习';
   tasks.push({
-    id: `${day}_r0`, subject: '复习', type: 'review', name: '翻看旧课本（对抗遗忘）',
+    id: `${day}_r0`, subject: reviewSubject, type: 'review',
+    name: reviewSubject === '复习' ? '翻看旧课本（对抗遗忘）' : `翻看${reviewSubject}旧课本（对抗遗忘）`,
     total: 15, done: 0, deadline: 'none', status: 'pending',
   });
   return tasks;
