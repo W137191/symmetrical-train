@@ -9,6 +9,7 @@ import { AssignmentPanel } from './AssignmentPanel';
 import { SubjectPanel } from './SubjectPanel';
 import { LogPanel } from './LogPanel';
 import { FantasyOverlay } from './FantasyOverlay';
+import { NpcDeskPanel } from './NpcDeskPanel';
 
 // 场景占位文案：不同时间节点展示不同占位描述（后续接入真实场景/事件）
 const SCENE_TEXT: Partial<Record<TimeNode, string>> = {
@@ -60,6 +61,7 @@ export function MainView() {
       <SpacePanel />
       <RoutinePanel />
       <SubjectPanel />
+      <NpcDeskPanel />
       <AssignmentPanel />
       <FantasyOverlay />
     </main>

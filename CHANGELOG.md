@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-10-31 · 学习进度 UI 重构：标签化 + 书本磨损 + 情报战
+- **废除所有百分比进度条**：学科掌握度改为 5 级主观标签（【一片空白】/【一知半解】/【渐入佳境】/【融会贯通】/【登峰造极】，见 `subjects.ts` 的 `MASTERY_TIERS`/`tierOf`），知识点与答题模板各显示一枚标签徽章（按层级配色，绝不显示数字）。
+- **书本磨损物理反馈**：`bookWearOf(k,t)` 由（知识点+模板）均值推算磨损度 全新➔书页卷边➔布满笔记与红笔批注➔快被翻烂了；新增 `BookIcon.tsx`（内联 SVG，按磨损度变化外观 + 蒙尘灰点叠层）。`dustOf(lastStudiedDay, day)`：一个月（30 天）没碰即蒙尘，提示"遗忘曲线正在起作用"。
+- **生锈文字提示**：`rustText(subject, idleDays)` 替代旧 decayFeedback，按 7/14/30 天阈值给出"公式眼熟但想不起变形规则（提示：知识点正在生锈）"等文字（无数字）；`SubjectPanel` 复习按钮改名为【擦拭生锈（复习）】。
+- **情报战 · 课桌观察（NPC 隐藏学业）**：`Npc` 增 `hiddenMastery`/`lastStudied`/`deskNote`（玩家不可见数值）；`INITIAL_NPC_NETWORK` 程序化生成（学霸圈高且书翻烂、摸鱼党有科目完全没学且蒙尘）；`tickNpcForgetting(net, day)` 新增隐藏熟练度每日演化（长期不碰缓慢生锈、偶尔偷偷进步、与 remedial 联动）。新增 `NpcDeskPanel.tsx`：点"观察课桌"拉近视图，按科目显示书本图标 + 推断文字（"像新的一样连名字都没写（推断：他英语完全没学）"等）+ deskNote 氛围线索 + "打听：X复习到哪了？"脚本化情报回复（绝不透露数字）。
+- **月考"照妖镜"**：`exam.ts` `runExam` 现接收 `subjects`，`examSubjectMastery` 按考场压力 + 生锈惩罚（背诵科雪崩更狠）重新折算每科实战掌握度，`examSubjectComments` 挑最低且低于"渐入佳境"的科目用标签生成老师狠批语（"你这地理背得不行啊，模板熟练度连【一知半解】都没到！"），追加到月考事件 desc。
+- `StatusBar` 学科均掌握改为"学科均势【标签】"；`SubjectPanel` 全面重排为标签 + 书本图标 + 生锈文案。`npm run build` 通过（76 模块，TS 严格模式无报错）；冒烟测试覆盖：5 级标签阈值、磨损度、灰尘阈值、生锈无数字、考场折算、NPC 隐藏生成（苏晓数学<24 且蒙尘、陈默全科≥60）、tick 演化不崩。
+
 ## 2026-10-31 · 时间预算系统（Time Budget）落地
 - 重构交互内核：把"无时间成本的点击面板"改为"硬核时间管理"——每个时段有总分钟数预算（`data/schedule.ts` 新增 `NODE_DURATION`：早读 20 / 一节课 40 / 午休 40 / 晚修三节合计 170 等），全局 `timeState.timeLeft` 记录当前时段剩余分钟。
 - `types.ts`：`TimeState` 增 `timeLeft`；`ActionOption` 增 `duration`（行为耗分钟）/ `flavor`（沉浸叙述）/ `fantasy`（走神标记）；新增 `ActionLogEntry`（带时间戳的文字事件流条目）。

@@ -1,4 +1,5 @@
-import type { Stats, Track, Performance, PendingEvent } from '../store/types';
+import type { Stats, Track, Performance, PendingEvent, SubjectData } from '../store/types';
+import { subjectMasteryAvg, examSubjectComments } from './subjects';
 
 const FULL_SCORE = 750;
 const CLASS_SIZE = 50;
@@ -10,8 +11,9 @@ export function runExam(
   track: Track,
   avgScore: number,
   day: number,
-  avgMastery = 60,
+  subjects: Record<string, SubjectData>,
 ): { performance: Performance; event: PendingEvent } {
+  const avgMastery = subjectMasteryAvg(subjects); // 学科平均掌握度（内部折算，不向玩家展示）
   const study = stats.focus - stats.stress * 0.6 - stats.fatigue * 0.8;
   const trackBonus = track === '物理类' ? 18 : track === '历史类' ? 12 : 0; // 双轨差异：选科方向给对应加权
   const masteryAdj = (avgMastery - 60) * 0.9; // 遗忘曲线：学科平均掌握度偏离基准 60，直接折入总分（核心压力源）
@@ -27,10 +29,15 @@ export function runExam(
   };
 
   const trend = delta >= 0 ? `比班级均分高了 ${delta} 分` : `比班级均分低了 ${-delta} 分`;
+  // 月考"照妖镜"：老师发卷点评挑最差的几科，用标签（不显数字）直指真实水平
+  const comments = examSubjectComments(subjects, day);
+  const teacherLine = comments.length
+    ? ` 老师把卷子拍在桌上：${comments.map((c) => c.comment).join(' ')}`
+    : '';
   const event: PendingEvent = {
     id: 'exam-result',
     title: '月考成绩',
-    desc: `总分 ${score} / ${FULL_SCORE}，班级排名第 ${rank} 名。${trend}。成绩单发下来的那一刻，空气都凝住了。`,
+    desc: `总分 ${score} / ${FULL_SCORE}，班级排名第 ${rank} 名。${trend}。成绩单发下来的那一刻，空气都凝住了。${teacherLine}`,
     options: [
       { label: '复盘错题', stress: -6, focus: 3 },
       { label: '假装没看见', stress: 4 },

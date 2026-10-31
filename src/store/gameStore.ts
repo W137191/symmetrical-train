@@ -22,7 +22,7 @@ import { PHYSIO, IMPULSE_EVENT, STOMACH_EVENT } from '../data/physiology';
 import { TRACK_CHOICE_EVENT } from '../data/track';
 import { runExam } from '../data/exam';
 import {
-  buildInitialSubjects, scanSubjects, markStudied, subjectMasteryAvg,
+  buildInitialSubjects, scanSubjects, markStudied,
 } from '../data/subjects';
 import { buildRomanceEvent, ROMANCE_THRESHOLD } from '../data/romance';
 import { LOCATIONS, calcCollapseRisk, DESK_STABILITY_DECAY, DESK_STABILITY_RECOVER, DESK_COLLAPSE_EVENT } from '../data/space';
@@ -296,7 +296,7 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
   };
   // 睡眠恢复冲动 / 胃健康，再结算情绪耗竭（睡得好则消退）
   const physiology = tickBurnout(stats, recoverPhysiology(state, stats));
-  const npcNetwork = tickNpcForgetting(tickNpcNetwork(state.npcNetwork));
+  const npcNetwork = tickNpcForgetting(tickNpcNetwork(state.npcNetwork), day);
   const subjects = scanSubjects(state.subjects, day); // 遗忘曲线：每次进入新一天，全局扫描所有科目衰减
   const profile: PlayerProfile = { ...state.playerProfile, grade: newGrade };
   const timeState: TimeState = {
@@ -310,7 +310,7 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
   let performance: Performance = state.performance;
   let examEvent: PendingEvent | null = null;
   if (day % 10 === 0) {
-    const r = runExam(state.stats, profile.track, state.classEco.avgScore, day, subjectMasteryAvg(state.subjects));
+    const r = runExam(state.stats, profile.track, state.classEco.avgScore, day, state.subjects);
     performance = r.performance;
     examEvent = r.event;
   }

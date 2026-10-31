@@ -84,6 +84,10 @@ export interface Npc {
   relations: Record<string, number>; // 对其他 NPC 的关系值（-100~100）
   remedial?: string;               // 正在补救的科目（遗忘曲线下的同辈压力；观察可得）
   slacked?: boolean;               // 是否曾假期摆烂导致遗忘
+  // ===== 隐藏学业状态（玩家不可见数值，只能经"观察课桌 / 打听"推断）=====
+  hiddenMastery: Record<string, number>; // 各科目真实熟练度 0-100（绝不向玩家展示）
+  lastStudied: Record<string, number>;   // 各科目最近学习到的天数（驱动灰尘/生锈推断）
+  deskNote?: string;                    // 课桌自由观察描述（草稿纸/错题本等氛围线索）
 }
 
 export interface NpcNetwork {

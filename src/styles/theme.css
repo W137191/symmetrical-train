@@ -1003,14 +1003,24 @@ body {
 .subj__head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
 .subj__name { font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .subj__cat { font-size: 10.5px; color: var(--ink-soft); border: 1px solid var(--ink-soft); padding: 0 4px; border-radius: 2px; }
-.subj__tier { margin-left: auto; font-size: 11px; color: var(--pen-red); }
-.subj__bars { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
-.subj__bar { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-soft); }
-.subj__bar-label { width: 34px; flex: 0 0 auto; }
-.subj__bar-track { flex: 1; height: 7px; background: #eee; border: 1px solid var(--ink-soft); position: relative; }
-.subj__bar-fill { position: absolute; left: 0; top: 0; bottom: 0; }
-.subj__bar-fill--k { background: #6a86b8; }   /* 知识点：冷色 */
-.subj__bar-fill--t { background: var(--pen-red); }  /* 模板：红笔 */
+/* 书本磨损图标（物理磨损反馈） */
+.subj__book { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.subj__wear-label { font-size: 11px; color: var(--ink-soft); }
+.book { display: block; }
+.book--dust { filter: grayscale(0.35); opacity: 0.85; }
+
+/* 双维度主观层级标签（废除百分比进度条，只显示文字标签） */
+.subj__tiers { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
+.subj__tier { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.subj__tier-label { width: 56px; flex: 0 0 auto; color: var(--ink-soft); font-size: 11px; }
+.subj__tier-badge {
+  font-weight: 700; padding: 0 6px; border-radius: 2px; border: 1px solid; font-size: 12px;
+}
+.subj__tier-badge--blank  { color: #9b8e6e; border-color: #9b8e6e; }                 /* 一片空白：灰 */
+.subj__tier-badge--half   { color: var(--accent); border-color: var(--accent); }      /* 一知半解：蓝灰 */
+.subj__tier-badge--rising { color: #4a7c4a; border-color: #4a7c4a; }                  /* 渐入佳境：绿 */
+.subj__tier-badge--master { color: var(--pen-red); border-color: var(--pen-red); }     /* 融会贯通：红笔 */
+.subj__tier-badge--peak   { color: #7a4fb0; border-color: #7a4fb0; background: rgba(122,79,176,0.08); } /* 登峰造极：紫 */
 .subj__feedback {
   font-size: 11.5px; color: #8a6d3b; line-height: 1.6;
   border-left: 3px solid var(--pen-red); padding-left: 6px; margin-bottom: 6px;
@@ -1027,6 +1037,46 @@ body {
   font-size: 11.5px; color: #8a6d3b; line-height: 1.6; margin-top: 4px;
   border-left: 3px solid var(--pen-red); padding-left: 6px;
 }
+
+/* ===== 情报战 · 课桌观察 ===== */
+.intel { border: 1px solid var(--border); background: var(--paper); padding: 10px 12px; margin-bottom: 12px; }
+.intel__title { font-size: 12.5px; font-weight: 700; color: var(--ink); letter-spacing: 1px; }
+.intel__hint { font-size: 11px; color: var(--ink-soft); font-weight: 400; margin-left: 6px; }
+.intel__roster { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.intel__item { border: 1px solid var(--ink-soft); padding: 6px 8px; background: #fff; }
+.intel__meta { display: flex; gap: 6px; align-items: baseline; }
+.intel__name { font-weight: 600; font-size: 13px; }
+.intel__clique { font-size: 10.5px; color: var(--ink-soft); }
+.intel__observe { font-size: 11px; color: #8a6d3b; margin-top: 2px; }
+
+/* 课桌视图（视角拉近） */
+.deskview {
+  margin-top: 8px; border: 2px solid var(--accent); background: #fff; padding: 10px;
+  box-shadow: 0 0 0 3px rgba(74,107,124,0.12);
+}
+.deskview__head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.deskview__name { font-weight: 700; color: var(--accent); }
+.deskview__clique { font-size: 11px; color: var(--ink-soft); }
+.deskview__note {
+  font-size: 12px; color: #6b6b6b; font-style: italic; line-height: 1.6;
+  margin: 0 0 8px; border-left: 3px solid var(--pen-red); padding-left: 6px;
+}
+.deskview__books { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.deskview__book { display: flex; gap: 8px; align-items: flex-start; }
+.deskview__book-body { flex: 1; min-width: 0; }
+.deskview__book-head { display: flex; gap: 6px; align-items: baseline; }
+.deskview__subject { font-weight: 600; font-size: 12.5px; }
+.deskview__wear {
+  font-size: 10.5px; color: var(--ink-soft); border: 1px solid var(--ink-soft);
+  padding: 0 4px; border-radius: 2px;
+}
+.deskview__infer { font-size: 11.5px; color: #6b6b6b; line-height: 1.6; margin: 2px 0 4px; }
+.deskview__dialogue {
+  margin-top: 8px; font-size: 12.5px; background: rgba(74,107,124,0.08);
+  border-left: 3px solid var(--accent); padding: 6px 8px; line-height: 1.7;
+}
+.deskview__dialogue-who { font-weight: 700; color: var(--accent); }
+.deskview__close { margin-top: 8px; }
 
 /* ===== 时间预算条（顶部状态栏） ===== */
 .timebar {

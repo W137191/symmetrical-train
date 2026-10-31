@@ -4,7 +4,7 @@ import { EVENING_TOTAL } from '../data/assignments';
 import { TimeNode } from '../store/types';
 import { burnoutLabel } from '../data/darkside';
 import { termLabel } from '../data/autopilot';
-import { subjectMasteryAvg } from '../data/subjects';
+import { subjectMasteryAvg, tierOf } from '../data/subjects';
 import type { Stats, Physiology } from '../store/types';
 
 // 属性条展示顺序与中文标签（文案集中在此，不在逻辑里散落）
@@ -86,7 +86,7 @@ export function StatusBar() {
       </div>
       <div className="status-bar__academic">
         学业 · 总分 {performance.score} / 750 · 班排 第 {performance.rank} 名
-        {' · '}学科均掌握 {subjAvg}
+        {' · '}学科均势【{tierOf(subjAvg).label}】
         {subjRusty > 0 ? ` · ⚠ ${subjRusty} 科生锈` : ' · 全科在线'}
       </div>
       <div className="status-bar__conduct">
