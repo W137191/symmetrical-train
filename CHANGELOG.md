@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-10-31 · 时间托管与快进系统（Auto-Pilot & Time Skip）
+- 新增 `types`：`RoutinePlan`（wake/noon/evening 三维度作息模板）、`LogEntry`（日志流条目）、`MemoirData`（毕业回忆录）；`GameState` 新增 `autoPilotMode`/`currentRoutinePlan`/`logStream`/`paused`/`pausedReason`/`graduated`/`memoir` 与 6 个动作。
+- 新增 `data/autopilot.ts`：作息模板表单选项、节点->动作映射 `pickRoutineAction`（只取无风险常规动作，绝不触发 QTE）、学段标签 `termLabel`、毕业日 `GAME_OVER_DAY=30`、回忆录生成 `buildMemoir`（按终局数据拼装，无硬编码文案）。
+- `gameStore` 重构：`advanceNode` 与 `applyAction` 的效果结算抽成无副作用纯函数 `advanceTimeOnce` / `applyActionEffects`，供手动与自动共用；新增自动运行引擎 `runRoutine(mode: day|evening|week)`，遇阻塞事件/QTE/毕业强制停止。
+- 三个自动动作：`startDay`（托管日，跑到晚练/晚修前交还手动）、`skipToEvening`（日快进到当晚晚修结束）、`skipToWeekend`（周快进到周末）；`setRoutinePlan`/`clearRoutinePlan`/`generateMemoir`。日终结算、月考、恋爱、分科、班委、暗面事件均自动触发并中断快进。
+- 新增 `RoutinePanel.tsx`：未设模板时提供三档作息表单；设好后展示模板芯片 + 三个快进按钮 + 日志流（跑团式文字记录，最新在前）+ 毕业回忆录。状态栏新增学段标签与"已毕业"提示。
+- `npm run build` 通过（68 模块，TS 严格模式无报错）；冒烟测试覆盖托管日暂停、手动续跑、狂奔至毕业、回忆录生成、周快进等路径。
+
+## 2026-10-30 · 班委权力系统
+- 新增 `types.CommitteeState`（positionId/teacherTrust/discipline/incidentsHandled/assignOffered）与 `data/committee.ts`：4 类职务（班长/纪律委员/电教委员/学委）+ 权力微操（记名字/睁一只眼/包庇/严法，影响纪律·教师信任·全班好感）+ 班级突发事件 + 任职邀请事件。
+- `gameStore` 新增 `committee` 切片、`useDuty(dutyId)`（权力微操）、`resignPosition()`（辞职，失去教师信任）；阻塞事件结算扩展支持纪律/教师信任/群体好感字段与职务映射。
+- 新增 `CommitteePanel.tsx` 展示现任职务、教师信任/班级纪律条、微操按钮（事件/QTE 时禁用）与辞职按钮；`assignOffered` 保证任职邀请只弹一次。
+
+## 2026-10-30 · 克制的暗面系统（作弊风险 + 高压情绪耗竭）
+- `types.Physiology` 新增 `burnout`/`burnoutStage`；`ConductState` 记录诚信/作弊次数/请假天数。
+- `data/darkside.ts`：作弊判定参数 + 被抓处置事件；情绪耗竭累积/预警/请长假三阶段事件（医学客观、无低俗），按阶段只触发一次。
+- `gameStore`：行为系统接入作弊掷骰判定（被发现→诚信下降+成绩作废+处置事件）；推进节点时累积/消退耗竭；阻塞事件优先级链加入耗竭与班委；`maybeTriggerEvent` 支持跨天参数以触发任职邀请。
+
 ## 2026-10-30 · 空间管理与进度系统（教室/宿舍/小卖部地图与资源点）
 - 新增 `types.SpaceState`（当前位置 / 课桌稳定性·堆书数 / 当日已用资源）、`ResourcePoint`、`Location`、`DeskState` 类型。
 - 新增 `data/space.ts`：6 个校园地点（教室/宿舍/小卖部/食堂/走廊/操场），每个地点 2-3 个资源节点（翻找/休息/社交/消费/查看），附场景文案与结算效果；书山雪崩概率公式 `calcCollapseRisk` 与雪崩事件 `DESK_COLLAPSE_EVENT`。

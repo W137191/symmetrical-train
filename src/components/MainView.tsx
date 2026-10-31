@@ -3,6 +3,8 @@ import { TimeNode } from '../store/types';
 import { ActivityCenter } from './ActivityCenter';
 import { NpcPanel } from './NpcPanel';
 import { SpacePanel } from './SpacePanel';
+import { CommitteePanel } from './CommitteePanel';
+import { RoutinePanel } from './RoutinePanel';
 
 // 场景占位文案：不同时间节点展示不同占位描述（后续接入真实场景/事件）
 const SCENE_TEXT: Partial<Record<TimeNode, string>> = {
@@ -48,7 +50,9 @@ export function MainView() {
 
       <ActivityCenter />
       <NpcPanel />
+      <CommitteePanel />
       <SpacePanel />
+      <RoutinePanel />
     </main>
   );
 }

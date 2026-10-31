@@ -8,6 +8,8 @@ export interface ActionOption {
     stats?: Partial<Stats>;
     economy?: Partial<Economy>;
   };
+  // 暗面标记：标记为作弊的行为会先掷骰判定是否被发现（判定参数见 src/data/darkside.ts）
+  cheat?: boolean;
 }
 
 // 各时间节点对应的行为选项：底部按钮按当前 timeState 动态渲染
@@ -38,11 +40,11 @@ export const NODE_ACTIONS: Record<TimeNode, ActionOption[]> = {
   ],
   [TimeNode.SUBJECT_STUDY]: [
     { id: 'self', label: '自主刷题', effects: { stats: { focus: -4, fatigue: 6 } } },
-    { id: 'peek', label: '偷瞄别人答案', effects: { stats: { focus: 1 } } }, // 作弊暗面，后续接判定
+    { id: 'peek', label: '偷瞄别人答案', effects: { stats: { focus: 1 } }, cheat: true },
   ],
   [TimeNode.EVENING_EXERCISE]: [
     { id: 'test', label: '做卷子', effects: { stats: { fatigue: 8, stamina: -6 } } },
-    { id: 'copy', label: '抄答案', effects: { stats: { stress: -4 } } },
+    { id: 'copy', label: '抄答案', effects: { stats: { stress: -4 } }, cheat: true },
   ],
   [TimeNode.EVENING_STUDY]: [
     { id: 'grind', label: '刷题', effects: { stats: { focus: -6, fatigue: 10 } } },

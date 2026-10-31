@@ -89,9 +89,12 @@ export interface NpcNetwork {
 }
 
 // 生理限制器：冲动值（越高越易"物理暴击"）+ 胃健康（越低越易胃病发作）
+// burnout 为情绪耗竭值（越高越糟；克制、躯体化视角呈现），burnoutStage 记录已触发阶段避免重复弹事件
 export interface Physiology {
-  impulse: number;   // 冲动值 0-100
-  stomach: number;   // 胃健康 0-100
+  impulse: number;      // 冲动值 0-100
+  stomach: number;      // 胃健康 0-100
+  burnout: number;      // 情绪耗竭 0-100（长期高压 / 睡眠不足累积）
+  burnoutStage: number; // 已触发过的耗竭阶段：0=无 1=已预警 2=已请长假
 }
 
 // 通用阻塞事件（选科 / 情绪暴击 / 胃病发作等）：出现时操作栏被其选项占据，玩家必须选择
@@ -105,6 +108,14 @@ export interface PendingEventOption {
   fatigue?: number;
   cohesion?: number;
   ecology?: number;
+  // 以下为班委权力 / 暗面系统复用同一套事件机制而扩展的字段（全部可选）
+  discipline?: number;    // 班级纪律变化
+  teacherTrust?: number;  // 教师信任变化
+  relationAll?: number;   // 全体同侪好感变化
+  integrity?: number;     // 学术诚信变化（暗面 · 作弊）
+  burnout?: number;       // 情绪耗竭变化（暗面 · 耗竭）
+  leaveDays?: number;     // 请假天数（暗面 · 休整）
+  score?: number;         // 总分变化（处分 / 落课）
   action?: string; // 特殊动作标签，store 定向处理（如 choose-physics / burst）
 }
 export interface PendingEvent {
@@ -155,4 +166,56 @@ export interface SpaceState {
   currentLocationId: string;
   desk: DeskState;
   usedResourcesToday: string[];
+}
+
+// ===== 班委权力系统（职务 / 教师信任 / 班级纪律 / 权力微操）=====
+export interface CommitteeState {
+  positionId: string | null; // 现任职务 id（null = 群众）；职务定义见 src/data/committee.ts
+  teacherTrust: number;      // 教师信任 0-100（严法上升、包庇下降）
+  discipline: number;        // 班级纪律 0-100（记名字上升、放任下降）
+  incidentsHandled: number;  // 已处理的班级事件计数（进度指标）
+  assignOffered: boolean;    // 是否已发出过任职邀请（避免重复弹窗）
+}
+
+// ===== 操行 / 暗面系统（学术诚信；克制、医学客观）=====
+export interface ConductState {
+  integrity: number;   // 学术诚信 0-100（作弊被抓下降）
+  cheatStrikes: number; // 作弊被记次数（累计，用于后续判定）
+  leaveDays: number;    // 累计请假天数（高压耗竭的休整记录）
+}
+
+// ===== 时间托管与快进系统（Auto-Pilot & Time Skip）=====
+export type WakePlan = 'wake-0610' | 'wake-0630' | 'wake-0650'; // 起床节奏
+export type NoonPlan = 'dorm' | 'classroom' | 'mixed';           // 午休方式
+export type EveningPlan = 'math' | 'liberal' | 'slack';          // 晚修重心
+
+// 本周日常作息模板：决定托管 / 快进时每个时间节点自动采取的行为（数据驱动）
+export interface RoutinePlan {
+  wake: WakePlan;
+  noon: NoonPlan;
+  evening: EveningPlan;
+}
+
+// 日志流条目：托管 / 快进时自动生成的"跑团式"文字记录
+export interface LogEntry {
+  day: number;
+  weekday: number;
+  clock: string;
+  node: TimeNode;
+  label: string;
+  text: string;
+}
+
+// 高中回忆录（终局）：汇总三年作息模板、关键抉择与人际矩阵
+export interface MemoirData {
+  days: number;
+  track: string;
+  finalScore: number;
+  finalRank: number;
+  integrity: number;
+  cheatStrikes: number;
+  leaveDays: number;
+  romanceCount: number;
+  topRelations: { name: string; value: number }[];
+  paragraphs: string[];
 }

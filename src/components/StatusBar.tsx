@@ -1,5 +1,7 @@
 import { useGameStore } from '../store/gameStore';
 import { WEEKDAY_LABELS } from '../data/schedule';
+import { burnoutLabel } from '../data/darkside';
+import { termLabel } from '../data/autopilot';
 import type { Stats, Physiology } from '../store/types';
 
 // 属性条展示顺序与中文标签（文案集中在此，不在逻辑里散落）
@@ -14,6 +16,7 @@ const STAT_META: { key: keyof Stats; label: string }[] = [
 const PHYSIO_META: { key: keyof Physiology; label: string }[] = [
   { key: 'impulse', label: '冲动' },
   { key: 'stomach', label: '胃健康' },
+  { key: 'burnout', label: '耗竭' },
 ];
 
 // 顶部状态栏：显示时间、年级/班级/分科、日期与基础属性（红色批改笔状态条）
@@ -23,13 +26,17 @@ export function StatusBar() {
   const profile = useGameStore((s) => s.playerProfile);
   const physiology = useGameStore((s) => s.physiology);
   const performance = useGameStore((s) => s.performance);
+  const conduct = useGameStore((s) => s.conduct);
+  const graduated = useGameStore((s) => s.graduated);
 
   return (
     <header className="status-bar">
       <div className="status-bar__time">
         <span className="status-bar__day">第 {time.day} 天</span>
         <span className="status-bar__weekday">{WEEKDAY_LABELS[time.weekday - 1]}</span>
-        <span className="status-bar__grade">{profile.grade} · {profile.classType} · {profile.track}</span>
+        <span className="status-bar__grade">
+          {termLabel(profile.grade)} · {profile.classType}{graduated ? ' · 已毕业' : ''}
+        </span>
         <span className="status-bar__period">{time.label}</span>
         <span className="status-bar__clock">{time.clock}</span>
       </div>
@@ -57,6 +64,10 @@ export function StatusBar() {
       </div>
       <div className="status-bar__academic">
         学业 · 总分 {performance.score} / 750 · 班排 第 {performance.rank} 名
+      </div>
+      <div className="status-bar__conduct">
+        操行 · 诚信 {conduct.integrity} · 作弊记录 {conduct.cheatStrikes} 次 · 请假 {conduct.leaveDays} 天
+        {' · '}{burnoutLabel(physiology.burnout)}
       </div>
       <div className="status-bar__profile">
         人物卡 · {profile.mbti}

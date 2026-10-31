@@ -3,9 +3,13 @@ import {
   TimeNode, type PlayerProfile, type TimeState, type Stats, type Economy,
   type ClassEco, type MeditationFragment, type Grade, type ClassType, type NpcNetwork,
   type Physiology, type PendingEvent, type Performance, type SpaceState,
+  type CommitteeState, type ConductState, type RoutinePlan, type LogEntry, type MemoirData,
 } from './types';
 import { getDaySchedule, WEEKDAY_LABELS, gradeFromDay } from '../data/schedule';
-import type { ActionOption } from '../data/actions';
+import { NODE_ACTIONS, type ActionOption } from '../data/actions';
+import {
+  GAME_OVER_DAY, pickRoutineAction, buildMemoir,
+} from '../data/autopilot';
 import { INITIAL_NPC_NETWORK, makeGossip } from '../data/npcs';
 import { ACTIVITIES, type ActivityDef } from '../data/activities';
 import { PHYSIO, IMPULSE_EVENT, STOMACH_EVENT } from '../data/physiology';
@@ -13,6 +17,10 @@ import { TRACK_CHOICE_EVENT } from '../data/track';
 import { runExam } from '../data/exam';
 import { buildRomanceEvent, ROMANCE_THRESHOLD } from '../data/romance';
 import { LOCATIONS, calcCollapseRisk, DESK_STABILITY_DECAY, DESK_STABILITY_RECOVER, DESK_COLLAPSE_EVENT } from '../data/space';
+import {
+  COMMITTEE, COMMITTEE_INCIDENTS, ASSIGN_EVENT, findPosition, findDuty,
+} from '../data/committee';
+import { BURNOUT, CHEAT, CHEAT_EVENT, BURNOUT_EVENT, SUSPEND_EVENT } from '../data/darkside';
 
 // ===== 初始数值（集中配置，便于后续数据化 / 平衡调整）=====
 const INITIAL_PROFILE: PlayerProfile = {
@@ -26,12 +34,25 @@ const INITIAL_PROFILE: PlayerProfile = {
 const INITIAL_STATS: Stats = { stamina: 80, fatigue: 20, focus: 75, stress: 30 };
 const INITIAL_ECONOMY: Economy = { mealCard: 200, cash: 50 };
 const INITIAL_CLASSECO: ClassEco = { classType: '平行班', avgScore: 460, teacherPressure: 30, rank: 0, cohesion: 50 };
-const INITIAL_PHYSIOLOGY: Physiology = { impulse: 20, stomach: 100 };
+const INITIAL_PHYSIOLOGY: Physiology = { impulse: 20, stomach: 100, burnout: 0, burnoutStage: 0 };
 const INITIAL_PERFORMANCE: Performance = { score: 460, rank: 25 };
 const INITIAL_SPACE: SpaceState = {
   currentLocationId: 'classroom',
   desk: { stability: 80, books: 12 },
   usedResourcesToday: [],
+};
+const INITIAL_COMMITTEE: CommitteeState = {
+  positionId: null, teacherTrust: 50, discipline: 50, incidentsHandled: 0, assignOffered: false,
+};
+const INITIAL_CONDUCT: ConductState = { integrity: 100, cheatStrikes: 0, leaveDays: 0 };
+
+// 任职事件选项 -> 职务 id（数据驱动映射，逻辑不写死职务文案）
+const POSITION_BY_ACTION: Record<string, string | null> = {
+  'pos-monitor': 'monitor',
+  'pos-discipline': 'discipline',
+  'pos-av': 'av',
+  'pos-study': 'study',
+  'pos-none': null,
 };
 
 const clamp = (v: number, min = 0, max = 100) => Math.max(min, Math.min(max, v));
@@ -73,18 +94,52 @@ function recoverPhysiology(state: GameState, stats: Stats): Physiology {
   const stressHigh = stats.stress > PHYSIO.STRESS_HIGH;
   const delta = stressHigh ? -PHYSIO.STOMACH_DAMAGE_WHEN_STRESS_HIGH : PHYSIO.STOMACH_RECOVER_PER_DAY;
   return {
+    ...state.physiology,
     impulse: clamp(state.physiology.impulse - PHYSIO.IMPULSE_DECAY_PER_DAY),
     stomach: clamp(state.physiology.stomach + delta),
   };
 }
 
-// 阻塞事件优先级：分科（高二触发）> 胃病（胃健康过低）> 物理暴击（高压力 + 高冲动）
-function maybeTriggerEvent(state: GameState, grade: Grade, track: PlayerProfile['track']): PendingEvent | null {
+// 暗面 · 情绪耗竭：高压 / 高疲劳持续累积，状态好转时消退；明显好转后重置阶段允许再次预警
+function tickBurnout(stats: Stats, phys: Physiology): Physiology {
+  let d = 0;
+  if (stats.stress >= BURNOUT.STRESS_HIGH) d += BURNOUT.ACCUMULATE_STRESS;
+  if (stats.fatigue >= BURNOUT.FATIGUE_HIGH) d += BURNOUT.ACCUMULATE_FATIGUE;
+  if (stats.stress < BURNOUT.STRESS_RECOVER && stats.fatigue < BURNOUT.FATIGUE_RECOVER) d -= BURNOUT.DECAY;
+  const burnout = clamp(phys.burnout + d);
+  const burnoutStage = burnout < BURNOUT.WARN_THRESHOLD / 2 ? 0 : phys.burnoutStage;
+  return { ...phys, burnout, burnoutStage };
+}
+
+// 群体好感结算：班委的"管 / 不管"会同时影响全班对你的态度
+function applyRelationAll(relations: Record<string, number>, ids: string[], delta: number): Record<string, number> {
+  if (ids.length === 0 || !delta) return relations;
+  const out: Record<string, number> = { ...relations };
+  ids.forEach((id) => { out[id] = clamp((out[id] ?? 0) + delta, -100, 100); });
+  return out;
+}
+
+// 阻塞事件优先级：耗竭（健康优先）> 分科（高二触发）> 胃病 > 物理暴击 > 班委任命 > 班委突发事件
+function maybeTriggerEvent(
+  state: GameState, grade: Grade, track: PlayerProfile['track'], nextDay?: number,
+): PendingEvent | null {
   if (state.pendingEvent) return state.pendingEvent; // 已有事件则不覆盖
+  const day = nextDay ?? state.timeState.day;
+  // 暗面：耗竭触顶 / 越线（按阶段只触发一次，避免重复弹窗）
+  if (state.physiology.burnout >= BURNOUT.SUSPEND_THRESHOLD && state.physiology.burnoutStage < 2) return SUSPEND_EVENT;
+  if (state.physiology.burnout >= BURNOUT.WARN_THRESHOLD && state.physiology.burnoutStage < 1) return BURNOUT_EVENT;
   if (grade === '高二' && track === '未分科') return TRACK_CHOICE_EVENT;
   if (state.physiology.stomach < PHYSIO.STOMACH_EVENT_THRESHOLD) return STOMACH_EVENT;
   if (state.stats.stress > PHYSIO.IMPULSE_EVENT_STRESS && state.physiology.impulse > PHYSIO.IMPULSE_EVENT_IMPULSE) {
     return IMPULSE_EVENT;
+  }
+  // 班委任命邀请：仅一次，且尚未任职
+  if (!state.committee.assignOffered && !state.committee.positionId && day >= COMMITTEE.ASSIGN_DAY) {
+    return ASSIGN_EVENT;
+  }
+  // 班委突发事件：任职期间按概率随机触发
+  if (state.committee.positionId && Math.random() < COMMITTEE.INCIDENT_CHANCE) {
+    return COMMITTEE_INCIDENTS[Math.floor(Math.random() * COMMITTEE_INCIDENTS.length)];
   }
   return null;
 }
@@ -140,6 +195,225 @@ function pickFragment(day: number, stats: Stats): MeditationFragment {
   return { day, type, text };
 }
 
+// 时间节点中文短标签（日志流用，不写死在组件里）
+const NODE_LABEL: Partial<Record<TimeNode, string>> = {
+  [TimeNode.WAKE_UP]: '起床', [TimeNode.MORNING_READ]: '早读', [TimeNode.CLASS_MORNING]: '上午课',
+  [TimeNode.FLAG_CEREMONY]: '升旗', [TimeNode.MORNING_RUN]: '跑操', [TimeNode.LUNCH]: '午餐',
+  [TimeNode.NOON_BREAK]: '午休', [TimeNode.CLASS_AFTERNOON]: '下午课', [TimeNode.SUBJECT_STUDY]: '自习',
+  [TimeNode.EVENING_EXERCISE]: '晚练', [TimeNode.EVENING_STUDY]: '晚修', [TimeNode.LIGHTS_OUT]: '熄灯',
+  [TimeNode.WEEKEND]: '周末',
+};
+
+// ===== 纯净时间推进：把 advanceNode 的逻辑抽成无副作用函数，供手动与自动托管共用 =====
+function advanceTimeOnce(state: GameState): Partial<GameState> {
+  const { classType } = state.playerProfile;
+  const grade = state.playerProfile.grade;
+  const sched = getDaySchedule(grade, classType, state.timeState.weekday);
+  const nextIdx = state.timeState.nodeIndex + 1;
+  // 暗面：情绪耗竭按当前压力 / 疲劳累积或消退（每次推进节点结算一次）
+  const physiologyTick = tickBurnout(state.stats, state.physiology);
+
+  // 当天还有节点：推进到下一个（不结算睡眠）
+  if (nextIdx < sched.length) {
+    const entry = sched[nextIdx];
+    const timeState: TimeState = {
+      ...state.timeState,
+      node: entry.node,
+      nodeIndex: nextIdx,
+      clock: entry.clock,
+      label: entry.label,
+      isWeekend: entry.node === TimeNode.WEEKEND,
+    };
+    const meditation = entry.node === TimeNode.LIGHTS_OUT
+      ? pickFragment(state.timeState.day, state.stats)
+      : null;
+    const ev = maybeTriggerEvent({ ...state, physiology: physiologyTick }, grade, state.playerProfile.track);
+    return {
+      timeState, physiology: physiologyTick,
+      ...(meditation ? { meditation } : {}),
+      ...(ev ? { pendingEvent: ev } : {}),
+    };
+  }
+
+  // 当天结束 -> 进入次日（周循环 + 睡眠结算 + 沙盒系统推进）
+  const day = state.timeState.day + 1;
+  // 三年终点：走到毕业日之后不再推进（交由回忆录收尾）
+  if (day > GAME_OVER_DAY) return { graduated: true };
+
+  const weekday = (state.timeState.weekday % 7) + 1;
+  const newGrade = gradeFromDay(day);
+  const nextSched = getDaySchedule(newGrade, classType, weekday);
+  const entry = nextSched[0];
+
+  const economy: Economy = { ...state.economy };
+  const parentStress = economy.mealCard < 15 ? 6 : 0; // 饭卡见底，家长发现异常流水施压
+  const stats: Stats = {
+    ...state.stats,
+    fatigue: clamp(state.stats.fatigue - 30),
+    stress: clamp(state.stats.stress - 15 + parentStress),
+  };
+  // 睡眠恢复冲动 / 胃健康，再结算情绪耗竭（睡得好则消退）
+  const physiology = tickBurnout(stats, recoverPhysiology(state, stats));
+  const npcNetwork = tickNpcNetwork(state.npcNetwork);
+  const profile: PlayerProfile = { ...state.playerProfile, grade: newGrade };
+  const timeState: TimeState = {
+    day, weekday,
+    node: entry.node, nodeIndex: 0,
+    clock: entry.clock, label: entry.label,
+    isWeekend: entry.node === TimeNode.WEEKEND,
+  };
+  // 逢 10 天一次月考：依据本月状态结算成绩与排名（选科方向加权）
+  let performance: Performance = state.performance;
+  let examEvent: PendingEvent | null = null;
+  if (day % 10 === 0) {
+    const r = runExam(state.stats, profile.track, state.classEco.avgScore, day);
+    performance = r.performance;
+    examEvent = r.event;
+  }
+  // 地下恋爱：好感越过阈值且未处理过的 NPC，触发心动事件
+  let romanceEvent: PendingEvent | null = null;
+  const romanceNpc = state.npcNetwork.npcs.find(
+    (n) => (state.playerRelations[n.id] ?? 0) >= ROMANCE_THRESHOLD && !state.romanceDone.includes(n.id),
+  );
+  const ev = maybeTriggerEvent({ ...state, playerProfile: profile, stats, physiology }, newGrade, profile.track, day);
+  let evMutable: PendingEvent | null = ev;
+  let romanceNpcId: string | null = null;
+  if (!evMutable && romanceNpc) {
+    romanceEvent = buildRomanceEvent(romanceNpc.name);
+    evMutable = romanceEvent;
+    romanceNpcId = romanceNpc.id;
+  }
+  if (!evMutable && examEvent) evMutable = examEvent;
+  // 空间系统：过夜恢复课桌稳定性、清空当日已用资源
+  const space: SpaceState = {
+    ...state.space,
+    desk: { ...state.space.desk, stability: clamp(state.space.desk.stability + DESK_STABILITY_RECOVER) },
+    usedResourcesToday: [],
+  };
+  return {
+    timeState, stats, economy, physiology, npcNetwork, playerProfile: profile,
+    performance, ...(evMutable ? { pendingEvent: evMutable } : {}), romanceNpcId, space, meditation: null,
+  };
+}
+
+// ===== 纯净行为结算：把 applyAction 第一步（效果应用 + 作弊判定）抽成无副作用函数 =====
+function applyActionEffects(state: GameState, opt: ActionOption): Partial<GameState> {
+  const stats: Stats = { ...state.stats };
+  if (opt.effects.stats) {
+    (Object.keys(opt.effects.stats) as (keyof Stats)[]).forEach((k) => {
+      const d = opt.effects.stats![k];
+      if (typeof d === 'number') stats[k] = clamp(stats[k] + d);
+    });
+  }
+  const economy: Economy = { ...state.economy };
+  const me = opt.effects.economy?.mealCard;
+  const ca = opt.effects.economy?.cash;
+  if (typeof me === 'number') economy.mealCard = Math.max(0, economy.mealCard + me);
+  if (typeof ca === 'number') economy.cash = Math.max(0, economy.cash + ca);
+  const physiology: Physiology = {
+    ...state.physiology,
+    impulse: clamp(state.physiology.impulse + Math.round((stats.fatigue + stats.stress) / 20)),
+  };
+  // 暗面 · 作弊：先掷骰判定是否被发现。被抓则诚信下降、本次成绩作废并弹出处理事件
+  if (opt.cheat) {
+    if (Math.random() < CHEAT.DETECT_CHANCE) {
+      return {
+        stats, economy, physiology,
+        conduct: {
+          integrity: clamp(state.conduct.integrity - CHEAT.INTEGRITY_LOSS),
+          cheatStrikes: state.conduct.cheatStrikes + 1,
+          leaveDays: state.conduct.leaveDays,
+        },
+        performance: {
+          ...state.performance,
+          score: Math.max(0, state.performance.score - CHEAT.SCORE_PENALTY),
+        },
+        pendingEvent: state.pendingEvent ?? { ...CHEAT_EVENT },
+      };
+    }
+    // 没被抓：短期得利，但诚信仍有轻微自损（长期代价）
+    return {
+      stats, economy, physiology,
+      conduct: { ...state.conduct, integrity: clamp(state.conduct.integrity - 2) },
+    };
+  }
+  return { stats, economy, physiology };
+}
+
+// ===== 自动托管 / 快进引擎 =====
+// mode: 'day' = 托管日（跑到晚练/晚修前交还手动）；'evening' = 日快进（跑完当晚晚修）；
+//       'week' = 周快进（连续跑到周末）。遇阻塞事件 / QTE / 毕业 强制停止。
+interface RunResult {
+  state: GameState;
+  logs: LogEntry[];
+  paused: boolean;
+  pausedReason: string;
+  graduated: boolean;
+}
+function runRoutine(start: GameState, plan: RoutinePlan, mode: 'day' | 'evening' | 'week'): RunResult {
+  let s: GameState = start;
+  const logs: LogEntry[] = [];
+  const startDay = s.timeState.day;
+  const GUARD = 500;
+  let paused = false;
+  let pausedReason = '';
+  let graduated = false;
+
+  for (let i = 0; i < GUARD && !paused; i++) {
+    if (s.graduated) { graduated = true; break; }
+    const node = s.timeState.node;
+    // 托管日：晚练 / 晚修为"高光手动"节点，到达即交还控制权
+    if (mode === 'day' && (node === TimeNode.EVENING_EXERCISE || node === TimeNode.EVENING_STUDY)) {
+      paused = true; pausedReason = 'evening-sprint'; break;
+    }
+    // 按模板选动作并结算
+    const actId = pickRoutineAction(node, plan);
+    const opt = actId ? (NODE_ACTIONS[node]?.find((a) => a.id === actId) ?? null) : null;
+    const actionLabel = opt?.label ?? '（空转）';
+    if (opt) s = { ...s, ...applyActionEffects(s, opt) };
+    const dayBefore = s.timeState.day;
+    s = { ...s, ...advanceTimeOnce(s) };
+    logs.push({
+      day: s.timeState.day, weekday: s.timeState.weekday, clock: s.timeState.clock,
+      node: s.timeState.node, label: s.timeState.label,
+      text: `${NODE_LABEL[node] ?? s.timeState.label} · ${actionLabel}`,
+    });
+    if (s.timeState.day !== dayBefore) {
+      logs.push({
+        day: s.timeState.day, weekday: s.timeState.weekday, clock: '--:--',
+        node: TimeNode.WEEKEND, label: '日终结算',
+        text: `第 ${dayBefore} 天结束，睡了一觉。`,
+      });
+    }
+    // 强制停止：阻塞事件 / QTE（这些属于"不能快进"的高光时刻）
+    if (s.pendingEvent) { paused = true; pausedReason = s.pendingEvent.id; break; }
+    if (s.qte) { paused = true; pausedReason = 'qte'; break; }
+    if (s.graduated) { graduated = true; break; }
+    // 日界：day / evening 模式跑完当天即停；week 模式继续跑到周末
+    if (s.timeState.day !== startDay) {
+      if (mode === 'week') {
+        if (s.timeState.weekday === 7) break; // 到达周日放风
+      } else {
+        break;
+      }
+    }
+  }
+  return { state: s, logs, paused, pausedReason, graduated };
+}
+
+// 把一次自动运行的结果合并进 store（日志最新在前，上限 200）
+function finalizeAuto(prev: GameState, res: RunResult): Partial<GameState> {
+  const merged = { ...prev, ...res.state };
+  const logStream = [...res.logs.reverse(), ...prev.logStream].slice(0, 200);
+  return {
+    ...merged,
+    logStream,
+    paused: res.paused,
+    pausedReason: res.pausedReason,
+    graduated: res.graduated || !!res.state.graduated,
+  };
+}
+
 // ===== Store 接口 =====
 interface GameState {
   playerProfile: PlayerProfile;
@@ -160,7 +434,18 @@ interface GameState {
   // 阻塞事件：选科 / 胃病 / 物理暴击；出现时操作栏被其选项占据
   pendingEvent: PendingEvent | null;
   space: SpaceState;               // 空间与进度系统（地图、资源点、课桌）
+  committee: CommitteeState;       // 班委权力系统（职务 / 教师信任 / 班级纪律）
+  conduct: ConductState;           // 操行与暗面（学术诚信 / 作弊记录 / 请假天数）
   started: boolean;                // 是否已完成开局问卷（人物卡生成）
+
+  // ===== 时间托管与快进系统 =====
+  autoPilotMode: boolean;          // 是否已设置并启用作息模板（托管模式）
+  currentRoutinePlan: RoutinePlan | null; // 当前周作息模板
+  logStream: LogEntry[];           // 托管 / 快进时生成的日志流（最新在前，上限 200）
+  paused: boolean;                 // 自动运行是否被强制中断（事件 / QTE / 晚练冲刺）
+  pausedReason: string;            // 中断原因标签（供 UI 提示）
+  graduated: boolean;              // 是否已走到三年终点（毕业）
+  memoir: MemoirData | null;       // 终局回忆录（毕业时生成）
 
   advanceNode: () => void;
   applyAction: (opt: ActionOption) => void;
@@ -170,6 +455,15 @@ interface GameState {
   befriend: (npcId: string) => void;
   navigateLocation: (locId: string, dayOver?: boolean) => void;
   useResource: (resId: string) => void;
+  useDuty: (dutyId: string) => void;
+  resignPosition: () => void;
+  // 时间托管 / 快进
+  setRoutinePlan: (plan: RoutinePlan) => void;   // 保存并启用本周作息模板
+  clearRoutinePlan: () => void;                  // 清空模板（退出托管）
+  startDay: () => void;                          // 自动托管：跑完当日白天，晚练/晚修交还手动
+  skipToEvening: () => void;                     // 日快进：一键跳到当晚晚修结束
+  skipToWeekend: () => void;                     // 周快进：快进到周末（遇事件强制停止）
+  generateMemoir: () => void;                    // 生成高中回忆录（毕业时）
   beginGame: (profile: { mbti: string; hidden: Record<string, number> }) => void;
   reset: () => void;
 }
@@ -191,116 +485,23 @@ export const useGameStore = create<GameState>((set, get) => ({
   qte: null,
   pendingEvent: null,
   space: INITIAL_SPACE,
+  committee: INITIAL_COMMITTEE,
+  conduct: INITIAL_CONDUCT,
   started: false,
+  // ===== 时间托管与快进系统初始值 =====
+  autoPilotMode: false,
+  currentRoutinePlan: null,
+  logStream: [],
+  paused: false,
+  pausedReason: '',
+  graduated: false,
+  memoir: null,
 
-  advanceNode: () =>
-    set((state) => {
-      const { classType } = state.playerProfile;
-      const grade = state.playerProfile.grade;
-      const sched = getDaySchedule(grade, classType, state.timeState.weekday);
-      const nextIdx = state.timeState.nodeIndex + 1;
-
-      // 当天还有节点：推进到下一个（不结算睡眠）
-      if (nextIdx < sched.length) {
-        const entry = sched[nextIdx];
-        const timeState: TimeState = {
-          ...state.timeState,
-          node: entry.node,
-          nodeIndex: nextIdx,
-          clock: entry.clock,
-          label: entry.label,
-          isWeekend: entry.node === TimeNode.WEEKEND,
-        };
-        // 进入熄灯触发睡前冥想
-        const meditation = entry.node === TimeNode.LIGHTS_OUT
-          ? pickFragment(state.timeState.day, state.stats)
-          : null;
-        const ev = maybeTriggerEvent(state, grade, state.playerProfile.track);
-        return {
-          timeState,
-          ...(meditation ? { meditation } : {}),
-          ...(ev ? { pendingEvent: ev } : {}),
-        };
-      }
-
-      // 当天结束 -> 进入次日（周循环 + 睡眠结算 + 沙盒系统推进）
-      const day = state.timeState.day + 1;
-      const weekday = (state.timeState.weekday % 7) + 1;
-      const newGrade = gradeFromDay(day);
-      const nextSched = getDaySchedule(newGrade, classType, weekday);
-      const entry = nextSched[0];
-
-      const economy: Economy = { ...state.economy };
-      const parentStress = economy.mealCard < 15 ? 6 : 0; // 饭卡见底，家长发现异常流水施压
-      const stats: Stats = {
-        ...state.stats,
-        fatigue: clamp(state.stats.fatigue - 30),
-        stress: clamp(state.stats.stress - 15 + parentStress),
-      };
-      const physiology = recoverPhysiology(state, stats);
-      const npcNetwork = tickNpcNetwork(state.npcNetwork);
-      const profile: PlayerProfile = { ...state.playerProfile, grade: newGrade };
-      const timeState: TimeState = {
-        day, weekday,
-        node: entry.node, nodeIndex: 0,
-        clock: entry.clock, label: entry.label,
-        isWeekend: entry.node === TimeNode.WEEKEND,
-      };
-      // 逢 10 天一次月考：依据本月状态结算成绩与排名（选科方向加权）
-      let performance: Performance = state.performance;
-      let examEvent: PendingEvent | null = null;
-      if (day % 10 === 0) {
-        const r = runExam(state.stats, profile.track, state.classEco.avgScore, day);
-        performance = r.performance;
-        examEvent = r.event;
-      }
-      // 地下恋爱：好感越过阈值且未处理过的 NPC，触发心动事件
-      let romanceEvent: PendingEvent | null = null;
-      const romanceNpc = state.npcNetwork.npcs.find(
-        (n) => (state.playerRelations[n.id] ?? 0) >= ROMANCE_THRESHOLD && !state.romanceDone.includes(n.id),
-      );
-      const ev = maybeTriggerEvent({ ...state, playerProfile: profile, stats, physiology }, newGrade, profile.track);
-      let evMutable: PendingEvent | null = ev;
-      let romanceNpcId: string | null = null;
-      if (!evMutable && romanceNpc) {
-        romanceEvent = buildRomanceEvent(romanceNpc.name);
-        evMutable = romanceEvent;
-        romanceNpcId = romanceNpc.id;
-      }
-      if (!evMutable && examEvent) evMutable = examEvent;
-      // 空间系统：过夜恢复课桌稳定性、清空当日已用资源
-      const space: SpaceState = {
-        ...state.space,
-        desk: { ...state.space.desk, stability: clamp(state.space.desk.stability + DESK_STABILITY_RECOVER) },
-        usedResourcesToday: [],
-      };
-      return {
-        timeState, stats, economy, physiology, npcNetwork, playerProfile: profile,
-        performance, pendingEvent: evMutable, romanceNpcId, space,
-      };
-    }),
+  advanceNode: () => set((state) => ({ ...advanceTimeOnce(state), paused: false, pausedReason: '' })),
 
   applyAction: (opt) => {
-    // 1) 应用行为效果（属性 / 经济，带钳制）；行为消耗累积冲动值
-    set((state) => {
-      const stats: Stats = { ...state.stats };
-      if (opt.effects.stats) {
-        (Object.keys(opt.effects.stats) as (keyof Stats)[]).forEach((k) => {
-          const d = opt.effects.stats![k];
-          if (typeof d === 'number') stats[k] = clamp(stats[k] + d);
-        });
-      }
-      const economy: Economy = { ...state.economy };
-      const me = opt.effects.economy?.mealCard;
-      const ca = opt.effects.economy?.cash;
-      if (typeof me === 'number') economy.mealCard = Math.max(0, economy.mealCard + me);
-      if (typeof ca === 'number') economy.cash = Math.max(0, economy.cash + ca);
-      const physiology: Physiology = {
-        ...state.physiology,
-        impulse: clamp(state.physiology.impulse + Math.round((stats.fatigue + stats.stress) / 20)),
-      };
-      return { stats, economy, physiology };
-    });
+    // 1) 应用行为效果（属性 / 经济 / 冲动累积 / 作弊判定）
+    set((state) => applyActionEffects(state, opt));
     // 2) 推进时间节点（消耗时间；可能触发阻塞事件）
     get().advanceNode();
   },
@@ -377,6 +578,38 @@ export const useGameStore = create<GameState>((set, get) => ({
       let npcNetwork: NpcNetwork = state.npcNetwork;
       let playerRelations: Record<string, number> = state.playerRelations;
       let romanceDone: string[] = state.romanceDone;
+      let performance: Performance = state.performance;
+
+      // 班委系统：班级纪律 / 教师信任 / 群体好感
+      const committee: CommitteeState = { ...state.committee };
+      if (typeof opt.discipline === 'number') committee.discipline = clamp(committee.discipline + opt.discipline);
+      if (typeof opt.teacherTrust === 'number') committee.teacherTrust = clamp(committee.teacherTrust + opt.teacherTrust);
+      if (typeof opt.relationAll === 'number') {
+        playerRelations = applyRelationAll(playerRelations, state.npcNetwork.npcs.map((n) => n.id), opt.relationAll);
+      }
+      // 暗面系统：学术诚信 / 请假天数 / 耗竭 / 总分（处分或落课）
+      const conduct: ConductState = { ...state.conduct };
+      if (typeof opt.integrity === 'number') conduct.integrity = clamp(conduct.integrity + opt.integrity);
+      if (typeof opt.leaveDays === 'number') conduct.leaveDays = conduct.leaveDays + opt.leaveDays;
+      if (typeof opt.burnout === 'number') physiology.burnout = clamp(physiology.burnout + opt.burnout);
+      if (typeof opt.score === 'number') {
+        performance = { ...performance, score: Math.max(0, performance.score + opt.score) };
+      }
+      // 班委任命：写入职务（映射见 POSITION_BY_ACTION，数据驱动）
+      if (opt.action && opt.action in POSITION_BY_ACTION) {
+        committee.positionId = POSITION_BY_ACTION[opt.action];
+        committee.assignOffered = true;
+      }
+      if (ev.id.startsWith('incident-')) committee.incidentsHandled += 1;
+      // 耗竭阶段推进：同一阶段只触发一次事件
+      if (ev.id === BURNOUT_EVENT.id) physiology.burnoutStage = Math.max(physiology.burnoutStage, 1);
+      if (ev.id === SUSPEND_EVENT.id) physiology.burnoutStage = 2;
+      // 作弊处置：认错可挽回部分诚信；狡辩则被传到班里
+      if (opt.action === 'cheat-admit') conduct.integrity = clamp(conduct.integrity + 4);
+      if (opt.action === 'cheat-deny') {
+        const g = '办公室那件事传开了，有人说他到最后一刻都不承认。';
+        npcNetwork = { ...npcNetwork, gossips: [g, ...npcNetwork.gossips].slice(0, 6) };
+      }
       if (opt.action === 'choose-physics') {
         profile.track = '物理类';
         classEco.teacherPressure = clamp(classEco.teacherPressure + 10);
@@ -404,7 +637,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           }
         }
       }
-      return { stats, physiology, classEco, profile, npcNetwork, playerRelations, romanceDone, pendingEvent: null };
+      return {
+        stats, physiology, classEco, profile, npcNetwork, playerRelations, romanceDone,
+        committee, conduct, performance, pendingEvent: null,
+      };
     }),
 
   // 主动社交：提升玩家与某 NPC 的好感（信息网络面板的"搭话"按钮）
@@ -412,6 +648,61 @@ export const useGameStore = create<GameState>((set, get) => ({
     set((state) => ({
       playerRelations: { ...state.playerRelations, [npcId]: clamp((state.playerRelations[npcId] ?? 0) + 8) },
     })),
+
+  // 班委权力微操：记名字 / 睁一只眼 / 包庇 / 严法（任职后可用；影响纪律、教师信任与全班好感）
+  useDuty: (dutyId) =>
+    set((state) => {
+      const pos = findPosition(state.committee.positionId);
+      if (!pos) return {};
+      const duty = findDuty(dutyId);
+      if (!duty || !pos.duties.includes(dutyId)) return {};
+      if (state.qte || state.pendingEvent) return {}; // QTE / 事件进行中禁用
+
+      const committee: CommitteeState = {
+        ...state.committee,
+        discipline: clamp(state.committee.discipline + duty.discipline),
+        teacherTrust: clamp(state.committee.teacherTrust + duty.teacherTrust),
+        incidentsHandled: state.committee.incidentsHandled + 1,
+      };
+      const stats: Stats = { ...state.stats };
+      if (typeof duty.stress === 'number') stats.stress = clamp(stats.stress + duty.stress);
+      if (typeof duty.focus === 'number') stats.focus = clamp(stats.focus + duty.focus);
+
+      // 群体好感：管与不管，全班都看在眼里
+      let playerRelations = applyRelationAll(
+        state.playerRelations, state.npcNetwork.npcs.map((n) => n.id), duty.relationAll ?? 0,
+      );
+      // 定向动作：额外作用于当前关系最好的同侪（包庇他 / 严法对他）
+      if (duty.targeted) {
+        const ids = Object.keys(playerRelations);
+        if (ids.length > 0) {
+          let best = ids[0];
+          for (const id of ids) if ((playerRelations[id] ?? 0) > (playerRelations[best] ?? 0)) best = id;
+          playerRelations = {
+            ...playerRelations,
+            [best]: clamp((playerRelations[best] ?? 0) + (duty.relationAll ?? 0) * 2, -100, 100),
+          };
+        }
+      }
+      return { committee, stats, playerRelations };
+    }),
+
+  // 辞去职务：卸下负担，但也失去教师在班级管理上的信任
+  resignPosition: () =>
+    set((state) => {
+      if (!state.committee.positionId) return {};
+      return {
+        committee: {
+          ...state.committee,
+          positionId: null,
+          teacherTrust: clamp(state.committee.teacherTrust - 10),
+          discipline: clamp(state.committee.discipline - 5),
+        },
+        playerRelations: applyRelationAll(
+          state.playerRelations, state.npcNetwork.npcs.map((n) => n.id), 6,
+        ),
+      };
+    }),
 
   // 空间导航：切换当前所在地点；跨越至新天时重置已用资源点
   navigateLocation: (locId, dayOver) =>
@@ -485,6 +776,59 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     }),
 
+  // ===== 时间托管与快进系统：动作 =====
+
+  // 保存并启用作息模板（开启托管模式）
+  setRoutinePlan: (plan) =>
+    set({ currentRoutinePlan: plan, autoPilotMode: true, paused: false, pausedReason: '' }),
+
+  // 清空模板，退出托管
+  clearRoutinePlan: () =>
+    set({ currentRoutinePlan: null, autoPilotMode: false, paused: false, pausedReason: '' }),
+
+  // 自动托管：跑完当日白天，晚练 / 晚修交还手动。遇事件 / QTE 强制停止。
+  startDay: () =>
+    set((state) => {
+      if (!state.currentRoutinePlan || state.pendingEvent || state.qte) return {};
+      return finalizeAuto(state, runRoutine(state, state.currentRoutinePlan, 'day'));
+    }),
+
+  // 日快进：一键跳到当晚晚修结束（含晚修自动结算）；遇事件 / QTE 强制停止。
+  skipToEvening: () =>
+    set((state) => {
+      if (!state.currentRoutinePlan || state.pendingEvent || state.qte) return {};
+      return finalizeAuto(state, runRoutine(state, state.currentRoutinePlan, 'evening'));
+    }),
+
+  // 周快进：连续快进到周末（遇事件 / QTE / 毕业 强制停止）。
+  skipToWeekend: () =>
+    set((state) => {
+      if (!state.currentRoutinePlan || state.pendingEvent || state.qte) return {};
+      return finalizeAuto(state, runRoutine(state, state.currentRoutinePlan, 'week'));
+    }),
+
+  // 生成高中回忆录（毕业时调用）
+  generateMemoir: () =>
+    set((state) => {
+      const relations = state.npcNetwork.npcs.map((n) => ({
+        name: n.name,
+        value: state.playerRelations[n.id] ?? 0,
+      }));
+      return {
+        memoir: buildMemoir({
+          day: state.timeState.day,
+          track: state.playerProfile.track,
+          score: state.performance.score,
+          rank: state.performance.rank,
+          integrity: state.conduct.integrity,
+          cheatStrikes: state.conduct.cheatStrikes,
+          leaveDays: state.conduct.leaveDays,
+          romanceCount: state.romanceDone.length,
+          relations,
+        }),
+      };
+    }),
+
   // 开局问卷结算：写入生成的 MBTI / 隐藏特质，进入正式游戏
   beginGame: (profile) =>
     set((state) => ({
@@ -510,7 +854,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       qte: null,
       pendingEvent: null,
       space: INITIAL_SPACE,
+      committee: INITIAL_COMMITTEE,
+      conduct: INITIAL_CONDUCT,
       started: false,
+      autoPilotMode: false,
+      currentRoutinePlan: null,
+      logStream: [],
+      paused: false,
+      pausedReason: '',
+      graduated: false,
+      memoir: null,
     }),
 }));
 
