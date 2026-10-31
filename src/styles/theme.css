@@ -839,3 +839,138 @@ body {
 }
 .routine__log-text { flex: 1; }
 .routine__log-empty { color: var(--ink-soft); }
+
+/* ===== 作业面板（晚修专属）===== */
+.assign {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 12px 14px;
+  box-shadow: 0 1px 0 rgba(0,0,0,0.05);
+}
+.assign__title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  color: var(--ink);
+  border-bottom: 2px solid var(--pen-red);
+  display: inline-block;
+  padding-bottom: 2px;
+  margin-bottom: 8px;
+}
+.assign__hint {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.7;
+  margin: 0 0 10px;
+}
+.assign__block {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.assign__chip {
+  font-size: 12px;
+  color: var(--ink);
+  background: #efe9da;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 3px 10px;
+}
+.assign__chip--b1 { background: #e7f0e2; border-color: #9fc18c; }
+.assign__chip--b2 { background: #f3eede; border-color: #d8c79a; }
+.assign__chip--b3 { background: #f6e7e3; border-color: #d8a99a; }
+.assign__deathline {
+  font-size: 12.5px;
+  color: var(--pen-red);
+  background: #f6e7e3;
+  border-left: 3px solid var(--pen-red);
+  padding: 6px 10px;
+  border-radius: 3px;
+  margin-bottom: 10px;
+  line-height: 1.6;
+}
+.assign__list { list-style: none; margin: 0 0 10px; padding: 0; }
+.assign__item {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: #fbf6ea;
+}
+.assign__item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.assign__subject { font-weight: 600; color: var(--ink); }
+.assign__name { color: var(--ink-soft); flex: 1; min-width: 80px; }
+.assign__tag {
+  font-size: 11px;
+  border-radius: 10px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+.assign__tag--forced { background: #f6e7e3; border-color: #d8a99a; color: #a34a32; }
+.assign__tag--self { background: #e7f0e2; border-color: #9fc18c; color: #4a7a35; }
+.assign__tag--review { background: #e9e7f0; border-color: #b0a9d8; color: #5a4f8a; }
+.assign__tag--dl { background: #f3eede; border-color: #d8c79a; color: #8a6d2a; }
+.assign__status { font-size: 12px; color: var(--ink-soft); margin-left: auto; }
+.assign__bar {
+  position: relative;
+  height: 16px;
+  background: #e6e0d2;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.assign__bar-fill {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  background: linear-gradient(90deg, #9fc18c, #6f9d54);
+}
+.assign__bar-text {
+  position: absolute;
+  left: 6px; top: 0; line-height: 16px;
+  font-size: 11px;
+  color: var(--ink);
+}
+.assign__actions { display: flex; gap: 6px; }
+.assign__global { display: flex; gap: 8px; margin-bottom: 8px; }
+.assign__event {
+  background: #fbf6ea;
+  border: 1px dashed var(--pen-red);
+  border-radius: 4px;
+  padding: 10px 12px;
+  margin-top: 6px;
+}
+.assign__event-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pen-red);
+  margin-bottom: 4px;
+}
+.assign__event-desc {
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.7;
+  margin-bottom: 8px;
+}
+.assign__event-options { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 小号按钮（作业面板用） */
+.btn--xs { font-size: 12px; padding: 3px 10px; }
+.btn--xs:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* 操作栏提示（晚修由作业面板接管） */
+.action-bar__hint {
+  font-size: 13px;
+  color: var(--ink-soft);
+  text-align: center;
+  padding: 8px;
+}

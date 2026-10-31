@@ -219,3 +219,56 @@ export interface MemoirData {
   topRelations: { name: string; value: number }[];
   paragraphs: string[];
 }
+
+// ===== 作业处理与任务分配系统（晚修专属手动子玩法）=====
+export type AssignmentType = 'forced' | 'self' | 'review'; // 强制 / 自发 / 复习
+export type AssignmentStatus = 'pending' | 'done' | 'copied' | 'slacked' | 'skipped';
+
+// 单条作业任务（以"需要投入的分钟数"度量工作量，Deadline 决定是否次日晨收）
+export interface AssignmentTask {
+  id: string;
+  subject: string;        // 数学 / 物理 / 英语 …
+  type: AssignmentType;
+  name: string;           // 导学案 / 五三 / 复习课本
+  total: number;          // 需要投入的分钟数
+  done: number;           // 已完成分钟数
+  deadline: 'next-morning' | 'none';
+  status: AssignmentStatus;
+}
+
+// 晚修内事件选项（卡题 / 抄作业被发现）；数值直接作用于属性 / 作业进度 / 熟练度
+export interface AssignmentEventOption {
+  label: string;
+  stress?: number;
+  focus?: number;
+  fatigue?: number;
+  mastery?: number;
+  clock?: number;         // 额外消耗分钟
+  action?: string;        // 'stuck-fight' | 'stuck-skip' | 'copy-caught'
+}
+
+// 晚修内阻塞事件（不占用全局 pendingEvent，避免与日常事件机制打架）
+export interface AssignmentEvent {
+  id: string;
+  title: string;
+  desc: string;
+  options: AssignmentEventOption[];
+}
+
+// 作业池：晚修债务池 + 三节精力切片 + 死线 / 卡题 / 抄作业状态
+export interface AssignmentPool {
+  active: boolean;            // 晚修作业冲刺是否进行中
+  generatedDay: number;       // 作业生成于第几天（同日不重复生成）
+  settledDay: number;         // 已批改到第几天（防重复结算）
+  clock: number;              // 晚修已用分钟（0..EVENING_TOTAL）
+  block: 1 | 2 | 3;           // 当前节次
+  deathline: boolean;         // 死线狂暴是否已触发
+  tasks: AssignmentTask[];
+  event: AssignmentEvent | null; // 晚修内事件（卡题 / 抄作业被发现）
+  stuckTaskId: string | null; // 当前卡题对应的任务 id（死磕结算用）
+  mastery: number;            // 答题模板熟练度（跨晚修累积）
+  lastSettlement: {
+    day: number; forcedDone: number; forcedTotal: number;
+    praised: boolean; incomplete: string[];
+  } | null;
+}

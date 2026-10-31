@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-10-31 · 作业处理与任务分配系统（晚修专项）
+- 新增 `types`：`AssignmentTask`（subject/type/name/total/done/deadline/status）、`AssignmentType`(forced|self|review)、`AssignmentStatus`(pending|done|copied|slacked|skipped)、`AssignmentEvent`/`AssignmentEventOption`、`AssignmentPool`（active/generatedDay/clock/block/deathline/tasks/event/stuckTaskId/mastery/lastSettlement）；`GameState` 新增 `assignmentPool` 与 4 个动作（enterEvening / doAssignment / resolveAssignmentEvent / settleEvening）。
+- 新增 `data/assignments.ts`（数据驱动）：晚修三节精力切片 `BLOCK_EFF=[1.0,0.8,0.5]` 与疲劳倍率 `BLOCK_FATIGUE_MULT=[1.0,1.2,1.5]`、`EVENING_TOTAL=170`、`blockOf(clock)`；`generateAssignments(day,cash)` 产出 3-4 条强制作业 + 条件自发(五三/必刷题) + 复习任务（对抗遗忘）；`STUCK_EVENT`(死磕+20min 60%成功或 stress+15) / `COPY_CAUGHT_EVENT`(抄作业被发现) / `MEETING_EVENT`(班主任约谈)；`gradeAssignmentSummary` 下一天批改结算（应激/缺交约谈/表扬）。
+- 核心博弈实装：`doAssignment` 按节次效率折算进度，硬科 35% 概率触发卡题事件（死磕/跳过）；抄作业 `COPY_DETECT=0.3` 隐蔽判定（被发现则交还手动处置，并扣最佳关系 NPC 好感 + 注入八卦）；糊弄学 `slack`（只写解+公式、半对）；剩余 ≤30min 且强制未完 → `deathline` 狂暴警告。
+- `gameStore` 跨天结算集成：次日早读后调用 `gradeAssignmentSummary`，依据强制完成度施加 stress/focus/teacherTrust 增减、缺交触发 `MEETING_EVENT`、记录 `lastSettlement`（供 UI 反馈）；晚修为独立手动子游戏，不复用全局 `pendingEvent`，避免与白天事件冲突。
+- 新增 `AssignmentPanel.tsx`：仅 EVENING_STUDY 显示；未进入时"进入晚修作业冲刺"按钮；进行中展示三节芯片/效率/剩余/死线警告/任务清单(写/糊弄/抄按钮+进度条+强制·自发·复习·Deadline 标签)/趴一会回神/交作业结算，并内联渲染 `pool.event` 用 `resolveAssignmentEvent` 结算；已结束回到「交作业」入口。
+- `ActionBar` 在 EVENING_STUDY 让位提示，将晚修交给作业面板；`MainView` 挂载 `AssignmentPanel`。
+- 草稿纸主题 CSS 新增全套 `.assign*` 样式（面板/节次芯片按三色/死线警告/任务项/进度条/状态标签/事件框）+ `.btn--xs` + `.action-bar__hint`。
+- `npm run build` 通过（70 模块，TS 严格模式无报错）；冒烟测试覆盖：作业生成、进入晚修、写作业循环(含卡题事件结算)、结算入熄灯、批改函数应激/约谈判定。
+
 ## 2026-10-31 · 时间托管与快进系统（Auto-Pilot & Time Skip）
 - 新增 `types`：`RoutinePlan`（wake/noon/evening 三维度作息模板）、`LogEntry`（日志流条目）、`MemoirData`（毕业回忆录）；`GameState` 新增 `autoPilotMode`/`currentRoutinePlan`/`logStream`/`paused`/`pausedReason`/`graduated`/`memoir` 与 6 个动作。
 - 新增 `data/autopilot.ts`：作息模板表单选项、节点->动作映射 `pickRoutineAction`（只取无风险常规动作，绝不触发 QTE）、学段标签 `termLabel`、毕业日 `GAME_OVER_DAY=30`、回忆录生成 `buildMemoir`（按终局数据拼装，无硬编码文案）。

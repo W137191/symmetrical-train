@@ -1,8 +1,9 @@
 import { useGameStore } from '../store/gameStore';
 import { NODE_ACTIONS } from '../data/actions';
+import { TimeNode } from '../store/types';
 
-// 底部操作栏：若有阻塞事件（选科 / 胃病 / 物理暴击），显示其选项并占据操作栏；
-// 否则按当前 timeState 节点动态渲染行为按钮（点击即消耗时间）。
+// 底部操作栏：若有阻塞事件（选科 / 胃病 / 物理暴击 / 班主任约谈），显示其选项并占据操作栏；
+// 晚修节点由"作业面板"接管；其余按当前 timeState 节点动态渲染行为按钮（点击即消耗时间）。
 export function ActionBar() {
   const node = useGameStore((s) => s.timeState.node);
   const applyAction = useGameStore((s) => s.applyAction);
@@ -30,6 +31,16 @@ export function ActionBar() {
   }
 
   const options = NODE_ACTIONS[node] ?? [];
+
+  // 晚修节点：作业冲刺由作业面板接管，操作栏只给提示
+  if (node === TimeNode.EVENING_STUDY) {
+    return (
+      <footer className="action-bar">
+        <div className="action-bar__hint">晚修作业冲刺进行中 —— 请在上方「作业面板」安排任务、死磕或抄作业。</div>
+      </footer>
+    );
+  }
+
   return (
     <footer className="action-bar">
       <div className="action-bar__options">

@@ -4,12 +4,18 @@ import {
   type ClassEco, type MeditationFragment, type Grade, type ClassType, type NpcNetwork,
   type Physiology, type PendingEvent, type Performance, type SpaceState,
   type CommitteeState, type ConductState, type RoutinePlan, type LogEntry, type MemoirData,
+  type AssignmentPool, type AssignmentEvent,
 } from './types';
 import { getDaySchedule, WEEKDAY_LABELS, gradeFromDay } from '../data/schedule';
 import { NODE_ACTIONS, type ActionOption } from '../data/actions';
 import {
   GAME_OVER_DAY, pickRoutineAction, buildMemoir,
 } from '../data/autopilot';
+import {
+  EVENING_TOTAL, BLOCK_EFF, BLOCK_FATIGUE_MULT, ASSIGN_COST, HARD_SUBJECTS, STUCK_CHANCE,
+  STUCK_FIGHT_SUCCESS, STUCK_FIGHT_GAIN, COPY_DETECT, generateAssignments, STUCK_EVENT,
+  COPY_CAUGHT_EVENT, MEETING_EVENT, gradeAssignmentSummary, blockOf,
+} from '../data/assignments';
 import { INITIAL_NPC_NETWORK, makeGossip } from '../data/npcs';
 import { ACTIVITIES, type ActivityDef } from '../data/activities';
 import { PHYSIO, IMPULSE_EVENT, STOMACH_EVENT } from '../data/physiology';
@@ -45,6 +51,10 @@ const INITIAL_COMMITTEE: CommitteeState = {
   positionId: null, teacherTrust: 50, discipline: 50, incidentsHandled: 0, assignOffered: false,
 };
 const INITIAL_CONDUCT: ConductState = { integrity: 100, cheatStrikes: 0, leaveDays: 0 };
+const INITIAL_ASSIGNMENT: AssignmentPool = {
+  active: false, generatedDay: 0, settledDay: 0, clock: 0, block: 1, deathline: false,
+  tasks: [], event: null, stuckTaskId: null, mastery: 0, lastSettlement: null,
+};
 
 // 任职事件选项 -> 职务 id（数据驱动映射，逻辑不写死职务文案）
 const POSITION_BY_ACTION: Record<string, string | null> = {
@@ -290,9 +300,33 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
     desk: { ...state.space.desk, stability: clamp(state.space.desk.stability + DESK_STABILITY_RECOVER) },
     usedResourcesToday: [],
   };
+  // 作业批改：昨日生成的强制作业，今晨收齐结算（仅在跨入"次日"时触发一次）
+  let committee: CommitteeState = state.committee;
+  let npcNetworkGraded = npcNetwork;
+  const poolGraded = { ...state.assignmentPool };
+  if (poolGraded.generatedDay === day - 1 && poolGraded.settledDay < day && poolGraded.tasks.length > 0) {
+    const origTasks = poolGraded.tasks;
+    const gr = gradeAssignmentSummary(origTasks);
+    stats.stress = clamp(stats.stress + gr.stressDelta);
+    stats.focus = clamp(stats.focus + gr.focusDelta);
+    if (gr.teacherTrustDelta) committee = { ...committee, teacherTrust: clamp(committee.teacherTrust + gr.teacherTrustDelta) };
+    if (gr.gossip) npcNetworkGraded = { ...npcNetworkGraded, gossips: [gr.gossip, ...npcNetworkGraded.gossips].slice(0, 6) };
+    const forcedTotal = origTasks.filter((t) => t.type === 'forced').reduce((s, t) => s + t.total, 0);
+    const forcedDone = origTasks
+      .filter((t) => t.type === 'forced' && (t.status === 'done' || t.done >= t.total))
+      .reduce((s, t) => s + t.done, 0);
+    poolGraded.settledDay = day;
+    poolGraded.tasks = [];
+    poolGraded.lastSettlement = {
+      day: poolGraded.generatedDay, forcedDone, forcedTotal,
+      praised: gr.praised, incomplete: gr.incomplete,
+    };
+    if (gr.needsMeeting && !evMutable) evMutable = MEETING_EVENT;
+  }
   return {
-    timeState, stats, economy, physiology, npcNetwork, playerProfile: profile,
-    performance, ...(evMutable ? { pendingEvent: evMutable } : {}), romanceNpcId, space, meditation: null,
+    timeState, stats, economy, physiology, npcNetwork: npcNetworkGraded, playerProfile: profile,
+    performance, committee, assignmentPool: poolGraded,
+    ...(evMutable ? { pendingEvent: evMutable } : {}), romanceNpcId, space, meditation: null,
   };
 }
 
@@ -446,6 +480,7 @@ interface GameState {
   pausedReason: string;            // 中断原因标签（供 UI 提示）
   graduated: boolean;              // 是否已走到三年终点（毕业）
   memoir: MemoirData | null;       // 终局回忆录（毕业时生成）
+  assignmentPool: AssignmentPool;  // 作业处理与任务分配系统（晚修专属）
 
   advanceNode: () => void;
   applyAction: (opt: ActionOption) => void;
@@ -464,6 +499,11 @@ interface GameState {
   skipToEvening: () => void;                     // 日快进：一键跳到当晚晚修结束
   skipToWeekend: () => void;                     // 周快进：快进到周末（遇事件强制停止）
   generateMemoir: () => void;                    // 生成高中回忆录（毕业时）
+  // 作业处理与任务分配系统（晚修）
+  enterEvening: () => void;                       // 进入晚修作业冲刺（生成今日作业）
+  doAssignment: (actionId: string, taskId?: string) => void; // 写/糊弄/抄/复习/趴
+  resolveAssignmentEvent: (index: number) => void; // 结算卡题 / 抄作业被发现
+  settleEvening: () => void;                      // 交作业并结束晚修
   beginGame: (profile: { mbti: string; hidden: Record<string, number> }) => void;
   reset: () => void;
 }
@@ -496,6 +536,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pausedReason: '',
   graduated: false,
   memoir: null,
+  assignmentPool: INITIAL_ASSIGNMENT,
 
   advanceNode: () => set((state) => ({ ...advanceTimeOnce(state), paused: false, pausedReason: '' })),
 
@@ -776,6 +817,155 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     }),
 
+  // ===== 作业处理与任务分配系统（晚修专属）：动作 =====
+
+  // 进入晚修作业冲刺：仅在晚修节点、当日尚未生成时，按今日课表生成作业池
+  enterEvening: () =>
+    set((state) => {
+      if (state.timeState.node !== TimeNode.EVENING_STUDY) return {};
+      if (state.assignmentPool.active) return {};
+      if (state.assignmentPool.generatedDay === state.timeState.day) return {};
+      const tasks = generateAssignments(state.timeState.day, state.economy.cash);
+      return {
+        assignmentPool: {
+          ...state.assignmentPool, active: true, generatedDay: state.timeState.day,
+          tasks, clock: 0, block: 1, deathline: false, event: null, stuckTaskId: null,
+        },
+      };
+    }),
+
+  // 晚修内动作：写 / 糊弄 / 抄 / 复习 / 趴一会。工作量以分钟计，按节次效率折算进度。
+  doAssignment: (actionId, taskId) => {
+    let ended = false;
+    let applied = false;
+    set((state) => {
+      const pool = state.assignmentPool;
+      if (!pool.active || pool.event) return {};
+      applied = true;
+      const cost = ASSIGN_COST[actionId] ?? 10;
+      const stats: Stats = { ...state.stats };
+      const poolNext: AssignmentPool = { ...pool, tasks: pool.tasks.map((t) => ({ ...t })) };
+      let newEvent: AssignmentEvent | null = null;
+      let stuckTaskId: string | null = null;
+
+      if (actionId === 'rest') {
+        stats.fatigue = clamp(stats.fatigue - 12);
+        stats.focus = clamp(stats.focus + 4);
+        poolNext.clock += cost;
+      } else if (actionId === 'review') {
+        const t = poolNext.tasks.find((x) => x.id === taskId) ?? poolNext.tasks.find((x) => x.type === 'review');
+        if (t && t.status === 'pending') { t.done = Math.min(t.total, t.done + cost * 0.8); if (t.done >= t.total) t.status = 'done'; }
+        stats.focus = clamp(stats.focus - 1);
+        poolNext.clock += cost;
+      } else {
+        const t = poolNext.tasks.find((x) => x.id === taskId);
+        if (!t || t.status === 'done' || t.status === 'copied' || t.status === 'slacked') { applied = false; return {}; }
+        const block = poolNext.block;
+        const eff = BLOCK_EFF[block - 1];
+        const fatMult = BLOCK_FATIGUE_MULT[block - 1];
+        if (actionId === 'work') {
+          t.done = Math.min(t.total, t.done + cost * eff);
+          stats.focus = clamp(stats.focus - Math.round(4 * fatMult));
+          stats.fatigue = clamp(stats.fatigue + Math.round(6 * fatMult));
+          poolNext.mastery = clamp(poolNext.mastery + Math.round(2 * eff));
+          if (t.done >= t.total) t.status = 'done';
+          if (HARD_SUBJECTS.has(t.subject) && Math.random() < STUCK_CHANCE) {
+            newEvent = STUCK_EVENT; stuckTaskId = t.id;
+          }
+          poolNext.clock += cost;
+        } else if (actionId === 'slack') {
+          t.done = Math.min(t.total, t.done + cost * eff);
+          if (t.done >= t.total) t.status = 'slacked';
+          stats.focus = clamp(stats.focus - 1);
+          poolNext.clock += cost;
+        } else if (actionId === 'copy') {
+          if (Math.random() < COPY_DETECT) {
+            newEvent = COPY_CAUGHT_EVENT; // 抄作业隐蔽判定：被发现则交还手动处置
+          } else {
+            t.status = 'copied'; t.done = t.total;
+          }
+          poolNext.clock += cost;
+        } else {
+          applied = false; return {};
+        }
+      }
+
+      poolNext.clock = clamp(poolNext.clock, 0, EVENING_TOTAL);
+      poolNext.block = blockOf(poolNext.clock);
+      const remaining = EVENING_TOTAL - poolNext.clock;
+      const incompleteForced = poolNext.tasks.some(
+        (t) => t.type === 'forced' && t.status === 'pending' && t.done < t.total,
+      );
+      if (remaining <= 30 && incompleteForced) poolNext.deathline = true;
+      if (newEvent) { poolNext.event = newEvent; poolNext.stuckTaskId = stuckTaskId; return { stats, assignmentPool: poolNext }; }
+      ended = poolNext.clock >= EVENING_TOTAL;
+      return { stats, assignmentPool: { ...poolNext, active: !ended } };
+    });
+    if (!applied) return;
+    if (ended) get().advanceNode(); // 22:20 自动结算：推进到熄灯
+  },
+
+  // 结算晚修内卡题 / 抄作业被发现事件
+  resolveAssignmentEvent: (index) => {
+    let ended = false;
+    let applied = false;
+    set((state) => {
+      const ev = state.assignmentPool.event;
+      if (!ev) return {};
+      const opt = ev.options[index];
+      if (!opt) return {};
+      applied = true;
+      const pool: AssignmentPool = { ...state.assignmentPool, tasks: state.assignmentPool.tasks.map((t) => ({ ...t })) };
+      const stats: Stats = { ...state.stats };
+      let npcNetwork = state.npcNetwork;
+      let playerRelations = state.playerRelations;
+      if (typeof opt.stress === 'number') stats.stress = clamp(stats.stress + opt.stress);
+      if (typeof opt.focus === 'number') stats.focus = clamp(stats.focus + opt.focus);
+      if (typeof opt.fatigue === 'number') stats.fatigue = clamp(stats.fatigue + opt.fatigue);
+      if (typeof opt.clock === 'number') pool.clock = clamp(pool.clock + opt.clock, 0, EVENING_TOTAL);
+      if (typeof opt.mastery === 'number') pool.mastery = clamp(pool.mastery + opt.mastery);
+
+      if (opt.action === 'stuck-fight') {
+        const success = Math.random() < STUCK_FIGHT_SUCCESS;
+        const t = pool.tasks.find((x) => x.id === state.assignmentPool.stuckTaskId);
+        if (success && t) { t.done = Math.min(t.total, t.done + STUCK_FIGHT_GAIN); if (t.done >= t.total) t.status = 'done'; }
+        else { stats.stress = clamp(stats.stress + 15); stats.focus = clamp(stats.focus - 3); }
+      } else if (opt.action === 'stuck-skip') {
+        const t = pool.tasks.find((x) => x.id === state.assignmentPool.stuckTaskId);
+        if (t) t.status = 'skipped';
+      } else if (opt.action === 'copy-caught') {
+        const ids = Object.keys(state.playerRelations);
+        if (ids.length > 0) {
+          let best = ids[0];
+          for (const id of ids) if ((state.playerRelations[id] ?? 0) > (state.playerRelations[best] ?? 0)) best = id;
+          playerRelations = { ...playerRelations, [best]: clamp((playerRelations[best] ?? 0) - 15, -100, 100) };
+          const nm = state.npcNetwork.npcs.find((n) => n.id === best)?.name ?? '有人';
+          npcNetwork = { ...npcNetwork, gossips: [`${nm}和别人抄作业，一起被老师叫去办公室。`, ...npcNetwork.gossips].slice(0, 6) };
+        }
+      }
+
+      pool.event = null;
+      pool.stuckTaskId = null;
+      pool.block = blockOf(pool.clock);
+      const remaining = EVENING_TOTAL - pool.clock;
+      const incompleteForced = pool.tasks.some((t) => t.type === 'forced' && t.status === 'pending' && t.done < t.total);
+      if (remaining <= 30 && incompleteForced) pool.deathline = true;
+      ended = pool.clock >= EVENING_TOTAL;
+      return { stats, playerRelations, npcNetwork, assignmentPool: { ...pool, active: !ended } };
+    });
+    if (!applied) return;
+    if (ended) get().advanceNode();
+  },
+
+  // 交作业并结束晚修（手动提前交或确认进入熄灯）
+  settleEvening: () => {
+    set((state) => {
+      if (!state.assignmentPool.active) return {};
+      return { assignmentPool: { ...state.assignmentPool, active: false } };
+    });
+    get().advanceNode(); // 进入熄灯节点
+  },
+
   // ===== 时间托管与快进系统：动作 =====
 
   // 保存并启用作息模板（开启托管模式）
@@ -864,6 +1054,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pausedReason: '',
       graduated: false,
       memoir: null,
+      assignmentPool: INITIAL_ASSIGNMENT,
     }),
 }));
 
