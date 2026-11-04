@@ -143,7 +143,8 @@ function renderSessionList() {
     chip.className = 'session-chip' + (id === state.activeId ? ' active' : '');
     chip.textContent = s.title || '新对话'; chip.title = s.title;
     chip.onclick = () => { state.activeId = id; renderSessionList(); renderMessages(); refreshEmpty(); };
-    const del = document.createElement('span'); del.className = 's-del'; del.textContent = '×';
+    const del = document.createElement('button'); del.className = 's-del'; del.type = 'button';
+    del.title = '删除对话'; del.textContent = '×';
     del.onclick = (e) => { e.stopPropagation(); if (confirm('删除该对话？')) deleteSession(id); };
     chip.appendChild(del);
     box.appendChild(chip);
@@ -517,12 +518,30 @@ function ensureThinkBox() {
   streamThinkDetails.appendChild(s); streamThinkDetails.appendChild(streamThinkBody);
   streamBody.insertBefore(streamThinkDetails, streamBubble);
 }
-function appendStream(kind, text) {
-  if (kind === 'reasoning') { streamReasoning += text; ensureThinkBox(); streamThinkBody.textContent = streamReasoning;
-    streamThinkDetails.querySelector('summary').textContent = '思考过程 · ' + streamReasoning.length + ' 字'; }
-  else { streamContent += text; }
+/* ---- 流式渲染合并（运行表现） ----
+ * 原先每个 delta 都全量重建 Markdown DOM，长回答时重排开销随字数增长。
+ * 改为同一动画帧内只重绘一次；结束时 finishStream 会同步强制重绘最终内容，
+ * 且 streamBubble 置空后 pending 帧直接返回，不会覆盖或丢失输出。 */
+let streamPaintQueued = false;
+function paintStream() {
+  if (!streamBubble) return;
   streamBubble.innerHTML = '<div class="md">' + renderMarkdown(streamContent) + '</div>';
   scrollDown();
+}
+function queueStreamPaint() {
+  if (streamPaintQueued) return;
+  streamPaintQueued = true;
+  requestAnimationFrame(() => { streamPaintQueued = false; paintStream(); });
+}
+function appendStream(kind, text) {
+  if (kind === 'reasoning') {
+    streamReasoning += text; ensureThinkBox(); streamThinkBody.textContent = streamReasoning;
+    streamThinkDetails.querySelector('summary').textContent = '思考过程 · ' + streamReasoning.length + ' 字';
+    scrollDown();
+    return;
+  }
+  streamContent += text;
+  queueStreamPaint();
 }
 function finishStream() {
   state.streaming = false;
@@ -551,7 +570,7 @@ function addStreamError(text) {
   $('stopBtn').style.display = 'none';
   const msgObj = { role: 'assistant', content: '请求失败：' + text, reasoning: '' };
   const c = activeConv(); if (c) { c.messages.push(msgObj); msgObj._idx = c.messages.length - 1; }
-  if (streamRoot) { streamBubble.innerHTML = '<div class="md"><p style="color:#f48771">请求失败：' + escapeHtml(text) + '</p></div>'; }
+  if (streamRoot) { streamBubble.innerHTML = '<div class="md"><p class="err-text">请求失败：' + escapeHtml(text) + '</p></div>'; }
   streamRoot = null; streamBody = null; streamBubble = null;
   streamThinkDetails = null; streamThinkBody = null;
   saveSessions(); refreshEmpty(); scrollDown();

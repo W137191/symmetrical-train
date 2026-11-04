@@ -196,3 +196,35 @@ body{
   border:1px solid var(--vscode-input-border);border-radius:4px;padding:4px 6px;font-size:11px;font-family:inherit}
 .pb-actions{display:flex;align-items:center;gap:8px}
 .pb-hint{font-size:10px;color:var(--vscode-descriptionForeground);opacity:.8}
+
+/* ============================================================
+ * 一致性与可访问性（增量补充）
+ * 纯增量规则，不改动上方任何既有样式；语义令牌统一映射 VS Code 主题变量，
+ * 与网页版的设计令牌分层方式保持一致，便于后续 AI 接力。
+ * ============================================================ */
+:root{
+  --qw-border:var(--vscode-panel-border);
+  --qw-surface:var(--vscode-editorWidget-background);
+  --qw-link:var(--vscode-textLink-foreground);
+  --qw-error:var(--vscode-errorForeground, #f48771);
+  --qw-focus:var(--vscode-focusBorder, var(--vscode-textLink-foreground));
+}
+
+/* 统一键盘焦点环：仅键盘导航时出现，不影响鼠标点击外观 */
+:where(button,textarea,input,select,summary,a,[tabindex]):focus-visible{
+  outline:2px solid var(--qw-focus);outline-offset:2px;
+}
+/* Tab 到消息操作 / 会话删除按钮时，让仅 hover 显示的控件同样可见 */
+.msg:focus-within .mact{opacity:1}
+.session-chip:focus-within .s-del{opacity:.7}
+/* 会话删除控件改为原生 button 后，抹平浏览器默认外观 */
+.session-chip .s-del{font-family:inherit;line-height:1}
+/* 危险态颜色统一走主题变量，避免硬编码色在浅色主题下刺眼 */
+.att .rm:hover,.session-chip .s-del:hover{color:var(--qw-error)}
+.err-text{color:var(--qw-error)}
+/* 滚动条占位固定：长对话出现/消失滚动条时不再横向跳动 */
+#messages{scrollbar-gutter:stable;overscroll-behavior:contain}
+/* 尊重系统「减少动态效果」：关闭入场与光标闪烁动画 */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+}
