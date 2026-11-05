@@ -303,6 +303,124 @@ body {
 .qte__btn:active { transform: translateY(1px); }
 .qte__hint { margin-top: 8px; font-size: 12px; color: var(--ink-soft); }
 
+/* ===== 课间倒计时面板（限时行动点博弈）===== */
+.recess {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(40, 36, 28, 0.42);
+  backdrop-filter: blur(1px);
+}
+.recess__panel {
+  width: min(560px, 92vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: var(--paper);
+  border: 2px solid var(--border);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  padding: 18px 20px 20px;
+  font-family: var(--font-hand, inherit);
+}
+.recess__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 1px dashed var(--border);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+.recess__title { font-size: 19px; font-weight: 700; color: var(--ink); letter-spacing: 1px; }
+.recess__sub { font-size: 13px; color: var(--ink-soft); }
+.recess__clock {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 0 14px;
+}
+.recess__time {
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--pen-red);
+  font-variant-numeric: tabular-nums;
+}
+.recess__unit { font-size: 15px; color: var(--ink-soft); }
+.recess__pool { display: flex; flex-direction: column; gap: 12px; }
+.recess__group { }
+.recess__cat {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 6px;
+  padding-left: 2px;
+  border-left: 3px solid var(--pen-red);
+  padding-left: 6px;
+}
+.recess__item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "chk label dur" "chk desc desc";
+  align-items: center;
+  gap: 2px 8px;
+  padding: 7px 9px;
+  margin-bottom: 5px;
+  border: 1px solid var(--border);
+  background: #fbf8f0;
+  cursor: pointer;
+}
+.recess__item--on { border-color: var(--pen-red); background: rgba(192, 57, 43, 0.06); }
+.recess__item--locked { opacity: 0.45; cursor: not-allowed; }
+.recess__item input { grid-area: chk; width: 16px; height: 16px; cursor: pointer; }
+.recess__item-label { grid-area: label; font-size: 15px; font-weight: 600; color: var(--ink); }
+.recess__item-dur { grid-area: dur; font-size: 13px; color: var(--pen-red); font-variant-numeric: tabular-nums; }
+.recess__item-desc { grid-area: desc; font-size: 12px; color: var(--ink-soft); line-height: 1.35; }
+.recess__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+.recess__sel { font-size: 13px; color: var(--ink); margin-right: auto; }
+.recess__over { font-size: 12px; color: var(--pen-red); font-weight: 600; }
+.recess__warn { font-size: 12px; color: var(--pen-red); font-weight: 600; animation: blink 1.1s steps(2, start) infinite; }
+@keyframes blink { 50% { opacity: 0.35; } }
+.recess__exec { }
+.recess__done { }
+.recess__eye { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.recess__eye-btn {
+  text-align: left;
+  border: 1px solid var(--border);
+  background: #fbf8f0;
+  padding: 12px 14px;
+  cursor: pointer;
+  border-radius: 4px;
+  font-family: inherit;
+}
+.recess__eye-btn:hover { border-color: var(--pen-red); background: rgba(192, 57, 43, 0.06); }
+.recess__eye-label { font-size: 16px; font-weight: 700; color: var(--ink); }
+.recess__eye-desc { font-size: 12px; color: var(--ink-soft); margin-top: 3px; line-height: 1.4; }
+.recess__log {
+  margin-top: 14px;
+  border-top: 1px dashed var(--border);
+  padding-top: 10px;
+  max-height: 150px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.recess__log-empty { color: var(--ink-soft); text-align: center; padding: 6px; }
+.recess__log-line { padding: 3px 2px; line-height: 1.4; border-bottom: 1px dotted rgba(0,0,0,0.06); }
+.recess__log-line--system { color: var(--ink-soft); font-style: italic; }
+.recess__log-line--action { color: var(--ink); }
+.recess__log-line--event { color: #2f6f4f; }
+.recess__log-line--warn { color: var(--pen-red); font-weight: 600; }
+
 /* ===== 阻塞事件（选科 / 胃病 / 物理暴击） ===== */
 .event {
   width: 100%;

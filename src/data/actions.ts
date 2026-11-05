@@ -68,6 +68,9 @@ export const NODE_ACTIONS: Record<TimeNode, ActionOption[]> = {
     { id: 'run', label: '认真跑', duration: 20, flavor: '你踩着跑操的鼓点，鞋底把操场跑道碾出一圈圈白印。', effects: { stats: { stamina: -8 } } },
     { id: 'slack', label: '摸鱼走', duration: 10, flavor: '你混在队伍里慢悠悠挪，把八百米走成了散步。', effects: { stats: { stress: 2 } } },
   ],
+  // 课间（10 分钟）/ 眼保健操（5 分钟）由【课间倒计时面板】接管，操作栏不渲染常规按钮
+  [TimeNode.RECESS]: [],
+  [TimeNode.EYE_EXERCISE]: [],
   [TimeNode.LIGHTS_OUT]: [
     { id: 'meditate', label: '睡前冥想', duration: 20, flavor: '你闭眼数呼吸，把一天的公式和 gossip 关进同一个抽屉。', effects: { stats: { stress: -4 } } },
     { id: 'scroll', label: '躲被窝刷手机', duration: 20, flavor: '你蒙着被子亮起一小块光，屏幕蓝得像深夜的窗。', effects: { stats: { fatigue: 8, stress: 3 } } },

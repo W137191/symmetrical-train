@@ -79,16 +79,28 @@ function applyClassPressure(base: ScheduleEntry[], classType: ClassType, grade: 
   return base;
 }
 
-// 注入活动节点：升旗（仅周一）、大课间跑操（每日）
+// 注入活动节点：升旗（仅周一）、大课间（每日）、常规课间（早读后 / 午休后）、眼保健操（大课间后）
 function injectActivities(base: ScheduleEntry[], weekday: number): ScheduleEntry[] {
   const out: ScheduleEntry[] = [];
   for (const entry of base) {
     out.push(entry);
-    if (entry.node === TimeNode.MORNING_READ && weekday === 1) {
-      out.push(e(TimeNode.FLAG_CEREMONY, '07:30', '升旗仪式'));
+    if (entry.node === TimeNode.MORNING_READ) {
+      // 常规课间（10 分钟）：早读结束即进入
+      out.push(e(TimeNode.RECESS, addMinutes(entry.clock, NODE_DURATION[TimeNode.MORNING_READ]), '课间'));
+      if (weekday === 1) {
+        out.push(e(TimeNode.FLAG_CEREMONY, '07:30', '升旗仪式'));
+      }
     }
     if (entry.node === TimeNode.CLASS_MORNING) {
-      out.push(e(TimeNode.MORNING_RUN, '09:20', '大课间跑操'));
+      out.push(e(TimeNode.MORNING_RUN, '09:20', '大课间'));
+    }
+    if (entry.node === TimeNode.MORNING_RUN) {
+      // 眼保健操（5 分钟）：大课间结束后广播响起
+      out.push(e(TimeNode.EYE_EXERCISE, addMinutes(entry.clock, NODE_DURATION[TimeNode.MORNING_RUN]), '眼保健操'));
+    }
+    if (entry.node === TimeNode.NOON_BREAK) {
+      // 常规课间（10 分钟）：午休结束、下午课前
+      out.push(e(TimeNode.RECESS, addMinutes(entry.clock, NODE_DURATION[TimeNode.NOON_BREAK]), '课间'));
     }
   }
   return out;
@@ -116,7 +128,9 @@ export const NODE_DURATION: Record<TimeNode, number> = {
   [TimeNode.MORNING_READ]: 20,
   [TimeNode.CLASS_MORNING]: 40,
   [TimeNode.FLAG_CEREMONY]: 10,
-  [TimeNode.MORNING_RUN]: 20,
+  [TimeNode.MORNING_RUN]: 15,        // 大课间（15 分钟行动点博弈）
+  [TimeNode.RECESS]: 10,             // 常规课间（10 分钟行动点博弈）
+  [TimeNode.EYE_EXERCISE]: 5,        // 眼保健操（5 分钟三选一）
   [TimeNode.LUNCH]: 30,
   [TimeNode.NOON_BREAK]: 40,
   [TimeNode.CLASS_AFTERNOON]: 40,

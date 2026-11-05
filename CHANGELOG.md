@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2026-11-06 · 课间 10 分钟互动系统（限时行动点博弈）
+> 玩家要求废除"点击跳过课间"，把每个课间（10 分钟常规课间 / 15 分钟大课间 / 5 分钟眼保健操）做成限时行动点博弈：勾选行动组合、点【执行】结算时间扣减 / 属性变化 / 突发事件。
+
+- **一、课间倒计时面板（UI）**：新增 `RecessPanel.tsx` —— 全屏模态，顶部大号剩余分钟倒计时；行动池按三类（生理急救 / 社交情报 / 学习卷王）分组、可勾选多项的 Checkbox 组合；底部显示"已选 N 项 · 约 X′"与【执行】/【上课了】；时间不足的选项自动置灰（"时间不够，这会儿做不了"）。
+- **二、行动池（耗时与收益，`data/recess.ts` 的 `RECESS_ACTIONS`，数据驱动）**：
+  - 生理急救：【冲刺去厕所】3-5′（去→消除憋尿隐患；不去→下节课憋尿 DeBuff）、【去水房接水】3′（恢复专注）、【趴桌补觉】10′（微量体力）。
+  - 社交情报：【和前后桌闲聊】5′（降压力，但有 `FALSE_INTEL_CHANCE` 假情报）、【跨班找死党】8-10′（高体力消耗，`CROSS_*` 摸到零食 / 跨班情报）、【传纸条 / 对答案】3′。
+  - 学习卷王：【去办公室问问题】8′（`OFFICE_DETAIN_CHANCE` 被老师留下→迟到）、【找课代表提前看作业】5′、【疯狂补作业】10′。
+- **三、核心冲突与突发事件（结算时掷骰）**：① 老师拖堂（`recessOverrun`，进入常规课间 / 大课间 30% 概率被上一节课拖掉 3 分钟，倒计时直接变少）；② 课代表发卷子（`PAPER_DIST_CHANCE` 每次执行有概率白耗 2 分钟）；③ 班主任后窗巡视（本次选了"闲聊"才有 `PATROL_CATCH_CHANCE` 被抓，吃掉整个课间、扣班级纪律）。
+- **四、极限统筹（QTE 联动）**：去厕所 + 接水 把课间用满（剩余 ≤2′）→ 预备铃响 → 触发【狂奔 QTE】（`recess-sprint`，反应窗口随体力缩短 `sprintWindowMs`）；狂奔失败 → `lateNextClass` 迟到 DeBuff。若剩余时间不够上厕所且没去 → 憋尿危机预警。
+- **五、眼保健操（5 分钟，三选一）**：`EYE_EXERCISE_ACTIONS` —— A【闭眼认真做】微量恢复；B【睁眼偷偷写作业】走隐蔽 QTE（`eye-cheat`，成功推进作业、被抓扣纪律）；C【趁机趴下闭目养神】恢复最多，但 `risk` 概率被巡课点名批评（扣纪律）。
+- **六、DeBuff 结算时机**：憋尿 / 迟到只在"进入下一节上课节点"时结算（`advanceTimeOnce` 的 `isTeachingNode` 分支，专注减半 / 压力上升），避免跨存读档重复结算；结算后清除标记。
+- **七、日程接入**：`TimeNode` 增 `RECESS` / `EYE_EXERCISE`；`NODE_DURATION` 增 RECESS:10 / EYE_EXERCISE:5、大课间 `MORNING_RUN` 由 20→15；`injectActivities` 在早读后 / 午休后注入 RECESS，大课间后注入 EYE_EXERCISE。`ActionBar` 在课间 / 眼保健操节点让位提示，交给面板接管。
+- **八、复用与解耦**：隐蔽 QTE 抽成共享组件 `QtePanel.tsx`（活动中心查寝 / 课间狂奔 / 眼保健操偷写三处复用）；`resolveQte` 新增 `recess-sprint` / `eye-cheat` 分支。托管（Auto-Pilot）跳过课间（不调用 `runRecess`，直接推进），不受影响。`GameState` 增 `recessActive` / `recessLog` / `recessToileted` / `pendingToilet` / `lateNextClass` / `recessDebuffLog` 与 `runRecess` / `endRecess` / `runEyeExercise`。
+- **验证**：`tsc --noEmit` 通过、`vite build` 通过（82 模块）；esbuild + node 冒烟测试 17/17 全过（行动池扣时 / 超支拒绝 / 狂奔 QTE 触发与失败迟到 / 憋尿 DeBuff 结算 / 眼保健操 B 偷写 QTE / C 被点名扣纪律）。
+
 ## 2026-11-06 · 第一人称视角遮挡与空间几何（柜筒视线博弈）
 > 玩家精准修正"老师站在讲台就能看到柜筒"的错误设定：柜筒开口朝玩家，正常坐姿看不见内部；安全度由【教师站位】与【低头/盲摸】动作联动判定。
 

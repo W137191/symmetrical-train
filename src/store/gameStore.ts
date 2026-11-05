@@ -6,9 +6,15 @@ import {
   type CommitteeState, type ConductState, type RoutinePlan, type LogEntry, type MemoirData,
   type AssignmentPool, type AssignmentEvent, type SubjectData, type ActionLogEntry,
   type DialogueEntry, type DialogueIntent, type EventOverlay,
-  type TeacherPosition, type OuterItem,
+  type TeacherPosition, type OuterItem, type RecessLogLine,
 } from './types';
 import { getDaySchedule, WEEKDAY_LABELS, gradeFromDay, NODE_DURATION, addMinutes } from '../data/schedule';
+import {
+  RECESS_ACTIONS, EYE_EXERCISE_ACTIONS, isRecessPoolNode, isEyeNode, isTeachingNode,
+  recessOverrun, rollActionDuration, sprintWindowMs, RUN_RECESS_EVENTS, applyStatDelta,
+  CROSS_SNACK_CHANCE, CROSS_INTEL_CHANCE, FALSE_INTEL_CHANCE, OFFICE_DETAIN_CHANCE,
+  PAPER_DIST_CHANCE, PATROL_CATCH_CHANCE,
+} from '../data/recess';
 import { NODE_ACTIONS, FANTASY_LINES, buildActionEvent, TIME_SHORT_EVENT, type ActionOption } from '../data/actions';
 import {
   GAME_OVER_DAY, pickRoutineAction, buildMemoir,
@@ -37,6 +43,9 @@ import {
   COMMITTEE, COMMITTEE_INCIDENTS, ASSIGN_EVENT, findPosition, findDuty,
 } from '../data/committee';
 import { BURNOUT, CHEAT, CHEAT_EVENT, BURNOUT_EVENT, SUSPEND_EVENT } from '../data/darkside';
+
+// 课间事件流条目构造（保证 RecessLogLine 类型，避免字面量被推断为 string）
+const rl = (kind: RecessLogLine['kind'], text: string): RecessLogLine => ({ kind, text });
 
 // ===== 初始数值（集中配置，便于后续数据化 / 平衡调整）=====
 const INITIAL_PROFILE: PlayerProfile = {
@@ -272,6 +281,8 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
   // 当天还有节点：推进到下一个（不结算睡眠）
   if (nextIdx < sched.length) {
     const entry = sched[nextIdx];
+    // 拖堂：进入常规课间 / 大课间时，上一节课可能拖掉几分钟（突发冲突一）
+    const overrun = recessOverrun(entry.node);
     const timeState: TimeState = {
       ...state.timeState,
       node: entry.node,
@@ -279,17 +290,55 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
       clock: entry.clock,
       label: entry.label,
       isWeekend: entry.node === TimeNode.WEEKEND,
-      timeLeft: NODE_DURATION[entry.node],
+      timeLeft: Math.max(0, NODE_DURATION[entry.node] - overrun),
     };
     const meditation = entry.node === TimeNode.LIGHTS_OUT
       ? pickFragment(state.timeState.day, state.stats)
       : null;
     const ev = maybeTriggerEvent({ ...state, physiology: physiologyTick }, grade, state.playerProfile.track);
+    // 课间行动点：进入即激活面板、重置事件流；非课间则关闭面板
+    const enteringRecess = isRecessPoolNode(entry.node) || isEyeNode(entry.node);
+    const recessLog: RecessLogLine[] = enteringRecess
+      ? [{
+          kind: 'system',
+          text: overrun > 0
+            ? `上课铃拖了 3 分钟才响，课间只剩 ${timeState.timeLeft} 分钟。抢吧。`
+            : `课间到了，你有 ${timeState.timeLeft} 分钟，怎么花？`,
+        }]
+      : [];
+    // 进入教学节点：结算上一段课间遗留的 DeBuff（憋尿 / 迟到），随后清除标记
+    let statsForNode: Stats = state.stats;
+    const debuffLog: ActionLogEntry[] = [];
+    if (isTeachingNode(entry.node)) {
+      if (state.pendingToilet) {
+        statsForNode = applyStatDelta(statsForNode, { focus: -25 });
+        debuffLog.push({
+          day: timeState.day, clock: timeState.clock, timeLeft: timeState.timeLeft,
+          nodeLabel: timeState.label, kind: 'warn',
+          text: '你憋了一节课，前半节根本集中不起来，专注被削掉一截。',
+        });
+      }
+      if (state.lateNextClass) {
+        statsForNode = applyStatDelta(statsForNode, { stress: 6, focus: -5 });
+        debuffLog.push({
+          day: timeState.day, clock: timeState.clock, timeLeft: timeState.timeLeft,
+          nodeLabel: timeState.label, kind: 'warn',
+          text: '你踩着上课铃冲进教室，全班都看了你一眼。',
+        });
+      }
+    }
     return {
       timeState, physiology: physiologyTick,
       teacherPos: rollTeacherPosition(entry.node),
       ...(meditation ? { meditation } : {}),
       ...(ev ? { pendingEvent: ev } : {}),
+      recessActive: enteringRecess,
+      recessLog,
+      recessToileted: enteringRecess ? false : state.recessToileted,
+      pendingToilet: isTeachingNode(entry.node) ? false : state.pendingToilet,
+      lateNextClass: isTeachingNode(entry.node) ? false : state.lateNextClass,
+      recessDebuffLog: debuffLog,
+      ...(statsForNode !== state.stats ? { stats: statsForNode } : {}),
     };
   }
 
@@ -537,6 +586,14 @@ interface GameState {
   memoir: MemoirData | null;       // 终局回忆录（毕业时生成）
   assignmentPool: AssignmentPool;  // 作业处理与任务分配系统（晚修专属）
 
+  // ===== 课间 10 分钟互动系统（限时行动点博弈）=====
+  recessActive: boolean;            // 当前是否处于课间行动点（RECESS / 大课间 / 眼保健操）
+  recessLog: RecessLogLine[];       // 课间倒计时面板内的事件流（每次进入课间重置）
+  recessToileted: boolean;          // 本次课间是否已上厕所（决定憋尿 DeBuff）
+  pendingToilet: boolean;           // 憋尿 DeBuff：进入下一节课时结算（专注减半）
+  lateNextClass: boolean;           // 迟到 DeBuff：进入下一节课时结算（踩铃冲进教室）
+  recessDebuffLog: ActionLogEntry[]; // 推进节点时由 advanceTimeOnce 埋入的课间 DeBuff 叙述，调用方并入 actionLog 后清空
+
   // ===== 交互与沉浸感（自由对话 + 浮层文字事件）=====
   dialogueNpcId: string | null;      // 当前打开的对话对象（null = 未打开）
   eventOverlay: EventOverlay | null; // 浮层文字事件（点击行为 / 空间资源点后弹出）
@@ -581,6 +638,10 @@ interface GameState {
   settleEvening: () => void;                      // 交作业并结束晚修
   // 遗忘曲线系统：学习 / 复习（回写 lastStudiedDay，提升掌握度）
   studySubject: (subjectId: string, mode: 'study' | 'review') => void;
+  // 课间互动系统：限时行动点博弈
+  runRecess: (ids: string[]) => void;       // 在行动池中勾选组合并执行（结算时间 / 属性 / 突发事件）
+  endRecess: () => void;                     // 点击【上课了】结束课间，结算憋尿 DeBuff 并推进
+  runEyeExercise: (optionId: string) => void; // 眼保健操三选一结算（B 走隐蔽 QTE，C 走掷骰被抓）
   beginGame: (profile: { mbti: string; hidden: Record<string, number> }) => void;
   reset: () => void;
 }
@@ -618,13 +679,23 @@ export const useGameStore = create<GameState>((set, get) => ({
   graduated: false,
   memoir: null,
   assignmentPool: INITIAL_ASSIGNMENT,
+  recessActive: false,
+  recessLog: [],
+  recessToileted: false,
+  pendingToilet: false,
+  lateNextClass: false,
+  recessDebuffLog: [],
   dialogueNpcId: null,
   eventOverlay: null,
 
   advanceNode: () => set((state) => {
     const adv = advanceTimeOnce(state);
     const entry = makeNodeEntry(state, adv);
-    return { ...adv, paused: false, pausedReason: '', actionLog: [...state.actionLog, entry].slice(-80) };
+    const debuff = adv.recessDebuffLog ?? [];
+    return {
+      ...adv, paused: false, pausedReason: '', recessDebuffLog: [],
+      actionLog: [...state.actionLog, entry, ...debuff].slice(-80),
+    };
   }),
 
   // 手动行为：消耗时段剩余时间（duration），推入文字事件流 + 弹出浮层文字事件；
@@ -645,14 +716,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         };
         const adv = advanceTimeOnce({ ...state, timeState: { ...ts0, timeLeft: 0 } });
         const entry = makeNodeEntry(state, adv);
+        const debuff = adv.recessDebuffLog ?? [];
         const shortOverlay: EventOverlay = {
           id: `ev-${ts0.day}-${state.actionLog.length}-short`,
           title: TIME_SHORT_EVENT.title, tag: TIME_SHORT_EVENT.tag,
           text: TIME_SHORT_EVENT.text, kind: 'action',
         };
         return {
-          ...adv, paused: false, pausedReason: '',
-          actionLog: [...state.actionLog, warn, entry].slice(-80),
+          ...adv, paused: false, pausedReason: '', recessDebuffLog: [],
+          actionLog: [...state.actionLog, warn, entry, ...debuff].slice(-80),
           fantasyText: null,
           eventOverlay: adv.pendingEvent ? null : shortOverlay,
         };
@@ -682,9 +754,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (newLeft <= 0) {
         const adv = advanceTimeOnce({ ...state, ...eff, timeState: { ...ts0, timeLeft: 0 } });
         const entry = makeNodeEntry(state, adv);
+        const debuff = adv.recessDebuffLog ?? [];
         return {
-          ...adv, ...eff, paused: false, pausedReason: '',
-          actionLog: [...state.actionLog, logEntry, entry].slice(-80),
+          ...adv, ...eff, paused: false, pausedReason: '', recessDebuffLog: [],
+          actionLog: [...state.actionLog, logEntry, entry, ...debuff].slice(-80),
           fantasyText: fantasyLine,
           eventOverlay: adv.pendingEvent ? null : overlay,
         };
@@ -700,6 +773,142 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   // 走神 / 发呆的幻想台词由 UI 计时后清除（避免一直盖在画面上）
   clearFantasy: () => set({ fantasyText: null }),
+
+  // ===== 课间互动系统 =====
+  // 在行动池中勾选组合并执行：结算时间扣减、属性变化与突发事件（拖堂已在进入时结算）
+  runRecess: (ids) =>
+    set((state) => {
+      if (!state.recessActive || !isRecessPoolNode(state.timeState.node)) return {};
+      if (state.pendingEvent || state.qte || state.eventOverlay) return {};
+      if (!ids.length) return {};
+      const actions = RECESS_ACTIONS.filter((a) => ids.includes(a.id));
+      if (!actions.length) return {};
+      const ts0 = state.timeState;
+      const left = ts0.timeLeft;
+      // 可变耗时按区间随机，单次锁定，避免结算与日志数值不一致
+      const plan = actions.map((a) => ({ a, d: rollActionDuration(a) }));
+      const total = plan.reduce((s, x) => s + x.d, 0);
+      if (total > left) {
+        return {
+          recessLog: [...state.recessLog, rl('warn', `这组合要 ${total} 分钟，课间只剩 ${left} 分钟，调整一下再执行。`)].slice(-30),
+        };
+      }
+      let stats = state.stats;
+      let committee = state.committee;
+      let timeLeft = left;
+      let used = 0;
+      const newActionLog: ActionLogEntry[] = [];
+      const recessLog: RecessLogLine[] = [];
+      let recessToileted = state.recessToileted;
+      let lateNextClass = state.lateNextClass;
+      plan.forEach(({ a, d }) => {
+        used += d;
+        timeLeft = left - used;
+        stats = applyStatDelta(stats, a.effects);
+        newActionLog.push({
+          day: ts0.day, clock: addMinutes(ts0.clock, used), timeLeft: Math.max(0, timeLeft),
+          nodeLabel: ts0.label, kind: 'action', text: `你${a.label}。`,
+        });
+        recessLog.push({ kind: 'action', text: `${a.label}（${d} 分钟）` });
+      });
+      // 上厕所：清除憋尿隐患
+      if (actions.some((a) => a.toilet)) recessToileted = true;
+      // 跨班找死党：零食 / 跨班情报（互斥区间判定）
+      if (actions.some((a) => a.crossClass)) {
+        const r = Math.random();
+        if (r < CROSS_SNACK_CHANCE) {
+          stats = applyStatDelta(stats, { stamina: 3 });
+          recessLog.push({ kind: 'event', text: RUN_RECESS_EVENTS.crossSnack });
+        } else if (r < CROSS_SNACK_CHANCE + CROSS_INTEL_CHANCE) {
+          stats = applyStatDelta(stats, { stress: -3 });
+          recessLog.push({ kind: 'event', text: RUN_RECESS_EVENTS.crossIntel });
+        }
+      }
+      // 闲聊：假情报
+      if (actions.some((a) => a.falseIntel) && Math.random() < FALSE_INTEL_CHANCE) {
+        stats = applyStatDelta(stats, { stress: 2 });
+        recessLog.push({ kind: 'event', text: RUN_RECESS_EVENTS.falseIntel });
+      }
+      // 办公室问问题：被老师留下
+      if (actions.some((a) => a.overrunRisk) && Math.random() < OFFICE_DETAIN_CHANCE) {
+        lateNextClass = true;
+        recessLog.push({ kind: 'warn', text: RUN_RECESS_EVENTS.officeDetain });
+      }
+      // 突发事件：课代表发卷子（每次执行有概率白耗 2 分钟）
+      if (Math.random() < PAPER_DIST_CHANCE) {
+        timeLeft = Math.max(0, timeLeft - 2);
+        recessLog.push({ kind: 'event', text: RUN_RECESS_EVENTS.paper });
+      }
+      // 突发事件：班主任后窗巡视（本次选了闲聊才可能被抓，吃掉整个课间）
+      if (actions.some((a) => a.falseIntel) && Math.random() < PATROL_CATCH_CHANCE) {
+        timeLeft = 0;
+        stats = applyStatDelta(stats, { stress: 6 });
+        committee = { ...committee, discipline: clamp(committee.discipline - 3) };
+        recessLog.push({ kind: 'warn', text: RUN_RECESS_EVENTS.patrolCaught });
+      }
+      timeLeft = Math.max(0, timeLeft);
+      // 极限统筹：去厕所 + 接水 把课间用满 -> 预备铃响 -> 狂奔 QTE
+      const qte = (actions.some((a) => a.toilet) && actions.some((a) => a.refillWater) && timeLeft <= 2)
+        ? { activityId: 'recess-sprint', prompt: '预备铃响了！狂奔回座位！', windowMs: sprintWindowMs(stats.stamina) }
+        : state.qte;
+      if (qte && qte.activityId === 'recess-sprint') {
+        recessLog.push({ kind: 'event', text: '你刚接完水，预备铃骤然响起——狂奔！' });
+      }
+      return {
+        stats, timeState: { ...ts0, timeLeft },
+        committee, recessToileted, lateNextClass,
+        recessLog: [...state.recessLog, ...recessLog].slice(-30),
+        actionLog: [...state.actionLog, ...newActionLog].slice(-80),
+        ...(qte !== state.qte ? { qte } : {}),
+      };
+    }),
+
+  // 结束课间（点击【上课了】）：结算憋尿 DeBuff 并推进到下一节点
+  endRecess: () =>
+    set((state) => {
+      if (!state.recessActive) return {};
+      // 本次课间没上厕所 -> 下节课憋尿 DeBuff
+      const pendingToilet = !state.recessToileted;
+      const adv = advanceTimeOnce({ ...state, pendingToilet });
+      const entry = makeNodeEntry(state, adv);
+      const debuff = adv.recessDebuffLog ?? [];
+      return {
+        ...adv, paused: false, pausedReason: '', recessDebuffLog: [],
+        actionLog: [...state.actionLog, entry, ...debuff].slice(-80),
+      };
+    }),
+
+  // 眼保健操三选一结算：B 走隐蔽 QTE，C 走掷骰被抓，A 直接结算；随后推进
+  runEyeExercise: (optionId) =>
+    set((state) => {
+      if (!state.recessActive || !isEyeNode(state.timeState.node)) return {};
+      if (state.pendingEvent || state.qte || state.eventOverlay) return {};
+      const opt = EYE_EXERCISE_ACTIONS.find((o) => o.id === optionId);
+      if (!opt) return {};
+      // B：睁眼偷写 -> 隐蔽 QTE（成败在 resolveQte 中结算并推进）
+      if (opt.qte) {
+        return {
+          qte: { activityId: 'eye-cheat', prompt: '睁眼偷写被巡课老师发现了！快隐蔽！', windowMs: sprintWindowMs(state.stats.stamina) },
+        };
+      }
+      let stats = applyStatDelta(state.stats, opt.effects);
+      let committee = state.committee;
+      const recessLog: RecessLogLine[] = [{ kind: 'action', text: opt.label }];
+      // C：巡课点名（掷骰被抓）
+      if (opt.risk && Math.random() < opt.risk) {
+        stats = applyStatDelta(stats, opt.caughtEffects);
+        committee = { ...committee, discipline: clamp(committee.discipline - 3) };
+        recessLog.push({ kind: 'warn', text: opt.caughtLabel ?? '被点名批评了。' });
+      }
+      const adv = advanceTimeOnce({ ...state, stats, committee });
+      const entry = makeNodeEntry(state, adv);
+      const debuff = adv.recessDebuffLog ?? [];
+      return {
+        ...adv, stats, committee, paused: false, pausedReason: '', recessDebuffLog: [],
+        recessLog: [...state.recessLog, ...recessLog].slice(-30),
+        actionLog: [...state.actionLog, entry, ...debuff].slice(-80),
+      };
+    }),
 
   // 活动中心：执行某项活动。无风险活动直接结算；有风险活动先掷骰判定是否被查，
   // 被查则进入隐蔽 QTE（由 UI 倒计时，玩家点"隐蔽"决定成败）。
@@ -740,6 +949,41 @@ export const useGameStore = create<GameState>((set, get) => ({
     set((state) => {
       const q = state.qte;
       if (!q) return {};
+      // 课间狂奔 QTE：成败决定下一节课是否迟到
+      if (q.activityId === 'recess-sprint') {
+        if (success) {
+          return {
+            qte: null,
+            recessLog: [...state.recessLog, rl('event', '你踩着铃声滑进座位，惊险，但没迟到。')].slice(-30),
+          };
+        }
+        return {
+          qte: null, lateNextClass: true,
+          recessLog: [...state.recessLog, rl('warn', '你狂奔还是迟到了，老师记了你一笔。')].slice(-30),
+        };
+      }
+      // 眼保健操睁眼偷写 QTE：成败决定能否推进作业 / 是否被记
+      if (q.activityId === 'eye-cheat') {
+        let stats = state.stats;
+        let committee = state.committee;
+        const recessLog: RecessLogLine[] = [];
+        if (success) {
+          stats = applyStatDelta(stats, { focus: 5 });
+          recessLog.push(rl('action', '你赌赢了，两道题已经写完了，巡课没发现。'));
+        } else {
+          stats = applyStatDelta(stats, { stress: 5 });
+          committee = { ...committee, discipline: clamp(committee.discipline - 5) };
+          recessLog.push(rl('warn', '被巡课逮个正着，记了一笔。'));
+        }
+        const adv = advanceTimeOnce({ ...state, stats, committee });
+        const entry = makeNodeEntry(state, adv);
+        const debuff = adv.recessDebuffLog ?? [];
+        return {
+          ...adv, stats, committee, qte: null, paused: false, pausedReason: '', recessDebuffLog: [],
+          recessLog: [...state.recessLog, ...recessLog].slice(-30),
+          actionLog: [...state.actionLog, entry, ...debuff].slice(-80),
+        };
+      }
       const act = ACTIVITIES.find((a) => a.id === q.activityId);
       if (!act) return { qte: null };
       const eff = success ? act.effects : (act.caughtEffects ?? { stress: 10 });
@@ -1438,6 +1682,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       graduated: false,
       memoir: null,
       assignmentPool: INITIAL_ASSIGNMENT,
+      recessActive: false,
+      recessLog: [],
+      recessToileted: false,
+      pendingToilet: false,
+      lateNextClass: false,
+      recessDebuffLog: [],
     }),
 }));
 

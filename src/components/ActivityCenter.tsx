@@ -1,45 +1,8 @@
-import { useEffect, useRef } from 'react';
 import { useGameStore } from '../store/gameStore';
 import { ACTIVITIES, ACTIVITY_CATEGORY_LABEL, isActivityAvailable, ActivityCategory } from '../data/activities';
+import { QtePanel } from './QtePanel';
 
 const CATEGORY_ORDER: ActivityCategory[] = ['official', 'underground', 'event'];
-
-// 隐蔽 QTE 面板：在 windowMs 内点击"隐蔽！"则躲过，否则超时即被抓
-function QtePanel({
-  qte,
-  onResolve,
-}: {
-  qte: { activityId: string; prompt: string; windowMs: number };
-  onResolve: (success: boolean) => void;
-}) {
-  const timer = useRef<number | null>(null);
-
-  useEffect(() => {
-    timer.current = window.setTimeout(() => onResolve(false), qte.windowMs);
-    return () => {
-      if (timer.current) window.clearTimeout(timer.current);
-    };
-  }, [qte, onResolve]);
-
-  const handleHide = () => {
-    if (timer.current) {
-      window.clearTimeout(timer.current);
-      timer.current = null;
-    }
-    onResolve(true);
-  };
-
-  return (
-    <div className="qte">
-      <div className="qte__prompt">{qte.prompt}</div>
-      <div className="qte__bar">
-        <span className="qte__bar-fill" style={{ animationDuration: `${qte.windowMs}ms` }} />
-      </div>
-      <button className="qte__btn" onClick={handleHide}>隐蔽！</button>
-      <div className="qte__hint">在进度条耗尽前点击</div>
-    </div>
-  );
-}
 
 // 活动中心：官方强制 / 地下自发 / 大型赛事。
 // 时间轴联动：只有落在 allowedNodes 的时段才可点；其余置灰并显示"为什么不能去"的提示。

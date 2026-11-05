@@ -6,7 +6,9 @@ export enum TimeNode {
   MORNING_READ = 'MORNING_READ',     // 早读
   CLASS_MORNING = 'CLASS_MORNING',   // 上午课程（多节）
   FLAG_CEREMONY = 'FLAG_CEREMONY',   // 升旗仪式（周一 07:30）
-  MORNING_RUN = 'MORNING_RUN',       // 大课间跑操（09:20）
+  MORNING_RUN = 'MORNING_RUN',       // 大课间（15 分钟行动点；原跑操，现为课间博弈）
+  RECESS = 'RECESS',                 // 常规课间（10 分钟行动点博弈）
+  EYE_EXERCISE = 'EYE_EXERCISE',     // 眼保健操（5 分钟；闭眼/偷写/趴下三选一）
   LUNCH = 'LUNCH',                   // 午餐
   NOON_BREAK = 'NOON_BREAK',         // 午休
   CLASS_AFTERNOON = 'CLASS_AFTERNOON', // 下午课程
@@ -356,4 +358,45 @@ export interface AssignmentPool {
     day: number; forcedDone: number; forcedTotal: number;
     praised: boolean; incomplete: string[];
   } | null;
+}
+
+// ===== 课间 10 分钟互动系统（限时行动点博弈）=====
+// 行动分类：生理急救 / 社交情报 / 学习卷王（数据驱动，UI 以分组呈现）
+export type RecessCategory = '急救' | '社交' | '卷王';
+
+// 单次课间行动（行动池中的可勾选项；可组合执行，总耗时不得超过课间剩余）
+export interface RecessAction {
+  id: string;
+  label: string;
+  category: RecessCategory;
+  duration: number;          // 基准耗时（分钟）
+  durRand?: [number, number]; // 可变耗时区间（如 冲刺去厕所 3-5、跨班找死党 8-10）
+  desc: string;              // 行动说明与收益
+  effects: Partial<Stats>;    // 属性变化（直接结算）
+  // 特殊行为标记（store 定向处理；逻辑只消费，不写死具体文案数值）
+  toilet?: boolean;           // 生理急救：上厕所（未做则下节课憋尿 DeBuff）
+  refillWater?: boolean;      // 去水房接水（恢复专注、灌满水壶）
+  crossClass?: boolean;       // 跨班找死党（高体力消耗，触发跨班情报 / 零食）
+  falseIntel?: boolean;       // 和前后桌闲聊（触发假情报概率）
+  overrunRisk?: boolean;      // 去办公室问问题（被老师留下 → 可能迟到）
+  advanceHomework?: boolean;  // 疯狂补作业（推进作业进度）
+}
+
+// 眼保健操三选一（非组合，单选结算；B 走隐蔽 QTE，C 走掷骰被抓）
+export interface EyeExerciseOption {
+  id: string;
+  label: string;
+  desc: string;
+  effects: Partial<Stats>;     // 安全结算的属性变化
+  risk?: number;               // 被抓概率（C：巡课点名）
+  caughtEffects?: Partial<Stats>; // 被抓惩罚（C）
+  caughtLabel?: string;        // 被抓叙述锚点
+  qte?: boolean;               // B：睁眼偷写，走隐蔽 QTE 决定成败
+  advanceHomework?: boolean;   // 成功偷写推进作业
+}
+
+// 课间倒计时面板内的事件流（每次进入课间重置，仅作面板内反馈）
+export interface RecessLogLine {
+  kind: 'action' | 'warn' | 'event' | 'system';
+  text: string;
 }

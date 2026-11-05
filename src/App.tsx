@@ -4,6 +4,7 @@ import { ActionBar } from './components/ActionBar';
 import { Questionnaire } from './components/Questionnaire';
 import { NpcDialoguePanel } from './components/NpcDialoguePanel';
 import { FloatingEvent } from './components/FloatingEvent';
+import { RecessPanel } from './components/RecessPanel';
 import { useGameStore } from './store/gameStore';
 
 // 主界面骨架：顶部状态栏 + 中间主视图 + 底部操作栏（类操作系统面板）
@@ -18,6 +19,7 @@ export default function App() {
       {!started && <Questionnaire />}
       <FloatingEvent />
       <NpcDialoguePanel />
+      <RecessPanel />
     </div>
   );
 }
