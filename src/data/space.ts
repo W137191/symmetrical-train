@@ -1,6 +1,6 @@
 // 空间与进度系统数据（数据驱动）：校园地图、资源节点、书山雪崩 QTE
 // 所有文案与数值集中在此，逻辑只消费
-import type { Location, ResourcePoint, PendingEvent } from '../store/types';
+import type { Location, ResourcePoint, PendingEvent, Stats, Economy } from '../store/types';
 
 // ===== 资源点 =====
 const R_DESK_TOP: ResourcePoint = {
@@ -171,3 +171,147 @@ export const DESK_STABILITY_DECAY = 14;
 
 // 过夜恢复课桌稳定性
 export const DESK_STABILITY_RECOVER = 40;
+
+// ===== 浮层文字事件（空间行动的事件感与随机性）=====
+// 每个资源点配若干条"现场叙述"，found 决定这次行动有没有达成目的。
+// 逻辑只负责按概率抽一条并结算，具体句子一律在此配置。
+export interface SpaceEventTemplate {
+  text: string;
+  found: boolean;                 // 是否达成（找到 / 买到 / 睡成 / 聊上）
+  effects?: { stats?: Partial<Stats>; economy?: Partial<Economy>; ecology?: number };
+}
+
+export interface SpaceEventDraft {
+  title: string;
+  tag: string;
+  text: string;
+  effects: { stats?: Partial<Stats>; economy?: Partial<Economy>; ecology?: number };
+  stabilityDelta: number;
+  collapse: boolean;
+}
+
+const SPACE_EVENT_POOL: Record<string, SpaceEventTemplate[]> = {
+  'desk-top': [
+    {
+      text: '你把手伸进桌斗最深处，摸到了一手灰。该死，昨天刚发的数学卷子去哪了？你翻找了五分钟，最终在死党的英语书下面抽出了它，上面还沾着半块薯片渣。',
+      found: true,
+    },
+    {
+      text: '你把最外面那本《五三》抽出来抖了抖，掉出一张早就批完的旧卷子。你要找的答案没在，倒是翻出了上学期夹在书里的一张便利贴，上面是自己写的"别再拖了"。',
+      found: false,
+    },
+  ],
+  'desk-bottom': [
+    {
+      text: '你蹲下去够最底层，指尖先碰到一团皱巴巴的零食袋，再往里，摸到一本被压弯了封面的旧课本。翻开一看，上周弄丢的那页笔记正夹在里面。',
+      found: true,
+    },
+    {
+      text: '你蹲下去够最底层，只摸到一把碎纸屑和一支没盖笔帽的红笔，墨水在指腹上洇开一小块。那本要找的册子像是从来没被塞进去过。',
+      found: false,
+    },
+  ],
+  'desk-nap': [
+    { text: '你刚把脸埋进臂弯，前排就有人开始收椅子。日光灯隔着眼皮白晃晃的，你迷糊了十分钟，醒来时嘴角压出一道红印，同桌没叫醒你。', found: true },
+    { text: '你刚闭上眼，值日生拍了拍你桌子要擦黑板。你只好把头抬起来，装作一直在找橡皮。那十分钟的困意还压在太阳穴上，没处释放。', found: false },
+  ],
+  'bed-sleep': [
+    { text: '你把自己摊进被褥里，洗衣粉的味道很淡。隔壁床的呼噜声还没起来，这十几分钟安静得像是整层楼只剩你一个人醒着——然后你也睡过去了。', found: true },
+    { text: '你刚躺下，上铺就开始翻身，铁架床吱呀响了一串。有人摸黑找充电器，光柱扫过天花板。你把被子拉过头顶，这一觉到底没睡踏实。', found: false },
+  ],
+  'bed-chat': [
+    { text: '熄灯后宿舍才真正活过来。有人从月考聊到食堂新来的阿姨，压着嗓子笑成一团，直到走廊尽头传来宿管的脚步声，八张床同时安静。', found: true },
+    { text: '你起了个话头，只有两个人接，说完就没人吭声了。黑暗里剩下翻身的声音，话题像掉进水里，没溅起什么。', found: false },
+  ],
+  'store-snack': [
+    { text: '你挤到柜台前，烤肠刚好翻了一轮，油光发亮。阿姨夹起最粗的那根，你一边吹气一边往回走，铃声在身后响了。', found: true },
+    { text: '你冲到柜台前，最后一轮烤肠刚被前面那个班的男生全包了。铁架上只剩几滴油。你捏着三块钱站了两秒，转身往教室跑。', found: false },
+  ],
+  'store-notebook': [
+    { text: '你在文具架最下层翻到最后一盒红笔芯，包装上落了点灰。老板娘说这个型号老断货，你赶紧揣进兜里，像抢到什么紧缺物资。', found: true },
+    { text: '文具架上只剩几本花里胡哨的笔记本，红笔芯的格子空着。你用指节敲了敲空盒子，什么也没买，转身走了。', found: false },
+  ],
+  'canteen-meal': [
+    { text: '阿姨的手抖了三抖，勺里的肉少了一半，米饭倒是给得实在。你端着盘子挤到靠墙那桌，坐下才发现今天忘了带纸巾。', found: true },
+    { text: '队排到门口时，最前面那个窗口的荤菜刚好见底。你换了另一个窗口，打到的还是半勺土豆。饭卡机嘀了一声，余额又少了一截。', found: false },
+  ],
+  'canteen-chat': [
+    { text: '你和隔壁班的人拼了桌，他一坐下就在讲上次的月考排名，讲着讲着开始算自己差几分。你扒着饭点头，一句也没插进去。', found: true },
+    { text: '你端着盘子找了张空桌，刚坐下旁边的人就端起来走了。整顿饭只有勺子碰盘子的声音，倒也清净。', found: false },
+  ],
+  'hallway-bulletin': [
+    { text: '公告栏前围了三层人。你从缝里看进去，最新月考排名贴得歪，有人用红笔在自己的名字外头画了个圈，圈得很用力，纸都皱了。', found: true },
+    { text: '公告栏前只贴着一张扣分通报，最新的排名还没换上来。你站了两秒，风把纸角吹得哗哗响，什么新消息也没有。', found: false },
+  ],
+  'hallway-lean': [
+    { text: '你趴在栏杆上，楼下有人在追着跑，风把走廊的试卷吹得哗哗响。十分钟很短，但足够把下一节课暂时忘掉。', found: true },
+    { text: '你刚趴下，班主任就从楼梯口拐了上来，顺手把走廊上闲站的人往教室里赶。你直起身，跟着人流往回走。', found: false },
+  ],
+  'playground-read': [
+    { text: '看台没别人。你摊开那本和考试无关的书，风替你翻了两页，远处跑道上有人在练八百米，喊声一阵一阵地飘过来。', found: true },
+    { text: '你在看台上刚坐定，体育老师就吹哨清场，说要准备下一节课的器材。你把书合上，一个字也没看进去。', found: false },
+  ],
+  'playground-run': [
+    { text: '塑胶跑道被晒出一股味道。你跑了两圈，第二圈末尾喉咙发紧，但闷气确实顺着汗一起跑掉了些。', found: true },
+    { text: '你才跑了半圈，鞋带就散了。蹲下去系的时候腿已经开始发酸，你索性改成走，沿着最外道把这一圈晃完。', found: false },
+  ],
+};
+
+// 兜底叙述（新增资源点未配置文案时使用，按类型分流）
+const TYPE_FALLBACK: Record<ResourcePoint['type'], SpaceEventTemplate[]> = {
+  scavenge: [
+    { text: '你伸手翻了一阵，指尖沾了层灰。要找的东西不在，倒翻出些早该扔掉的旧纸。', found: false },
+    { text: '你翻了一阵，在最底下摸到了要找的东西，边角已经被压得卷起来。', found: true },
+  ],
+  rest: [
+    { text: '你靠着歇了一会儿，周围的声音退远了些。', found: true },
+    { text: '你刚想歇一会儿，就有人从旁边经过，只好又坐直了。', found: false },
+  ],
+  social: [
+    { text: '你搭上两句话，对方接了，聊得不算热烈，但也不冷。', found: true },
+    { text: '你开了个头，对方点点头就转回去了，话题没接起来。', found: false },
+  ],
+  shop: [
+    { text: '你挤到柜台前，拿到了想要的东西，捏在手里往回走。', found: true },
+    { text: '你挤到柜台前，货刚好没了，只好空着手往回走。', found: false },
+  ],
+  info: [
+    { text: '你站过去看了两眼，把能记的都记下了。', found: true },
+    { text: '你站过去看了两眼，上面没什么新东西。', found: false },
+  ],
+};
+
+// 书山雪崩时的叙述（触发后不给翻找收益，并弹出原有阻塞事件）
+const DESK_COLLAPSE_NARRATION =
+  '你刚抽走底下那本教辅，整摞书轰然倒塌。课本、试卷、笔散落一地，前后桌都转头看过来。教室里安静了一秒。';
+
+// 生成一次空间行动的浮层事件：随机抽叙述 + 判定雪崩 + 决定结算效果
+export function buildSpaceEvent(res: ResourcePoint, locName: string, deskStability: number): SpaceEventDraft {
+  const tag = `${locName} · ${res.name}`;
+
+  // 翻找类：先判雪崩，命中则覆盖为雪崩叙述
+  if (res.type === 'scavenge' && typeof res.deskRisk === 'number') {
+    const risk = calcCollapseRisk(res.deskRisk, deskStability);
+    if (Math.random() < risk) {
+      return {
+        title: res.name, tag, text: DESK_COLLAPSE_NARRATION,
+        effects: {}, stabilityDelta: 100 - deskStability, collapse: true,
+      };
+    }
+  }
+
+  const pool = SPACE_EVENT_POOL[res.id] ?? TYPE_FALLBACK[res.type] ?? TYPE_FALLBACK.info;
+  const tpl = pool[Math.floor(Math.random() * pool.length)] ?? { text: '你站在那儿，什么也没发生。', found: false };
+  const effects = tpl.found
+    ? (tpl.effects ?? res.effects ?? {})
+    : (tpl.effects ?? {}); // 没达成：只消耗行动机会，不给正向收益
+
+  return {
+    title: res.name,
+    tag,
+    text: tpl.text,
+    effects,
+    stabilityDelta: res.type === 'scavenge' ? -DESK_STABILITY_DECAY : 0,
+    collapse: false,
+  };
+}

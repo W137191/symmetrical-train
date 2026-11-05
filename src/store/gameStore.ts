@@ -5,9 +5,10 @@ import {
   type Physiology, type PendingEvent, type Performance, type SpaceState,
   type CommitteeState, type ConductState, type RoutinePlan, type LogEntry, type MemoirData,
   type AssignmentPool, type AssignmentEvent, type SubjectData, type ActionLogEntry,
+  type DialogueEntry, type DialogueIntent, type EventOverlay,
 } from './types';
 import { getDaySchedule, WEEKDAY_LABELS, gradeFromDay, NODE_DURATION, addMinutes } from '../data/schedule';
-import { NODE_ACTIONS, FANTASY_LINES, type ActionOption } from '../data/actions';
+import { NODE_ACTIONS, FANTASY_LINES, buildActionEvent, TIME_SHORT_EVENT, type ActionOption } from '../data/actions';
 import {
   GAME_OVER_DAY, pickRoutineAction, buildMemoir,
 } from '../data/autopilot';
@@ -17,7 +18,8 @@ import {
   COPY_CAUGHT_EVENT, MEETING_EVENT, gradeAssignmentSummary, blockOf,
 } from '../data/assignments';
 import { INITIAL_NPC_NETWORK, makeGossip, tickNpcForgetting } from '../data/npcs';
-import { ACTIVITIES, type ActivityDef } from '../data/activities';
+import { classifyIntent, generateNpcReply } from '../data/dialogue';
+import { ACTIVITIES, isActivityAvailable, type ActivityDef } from '../data/activities';
 import { PHYSIO, IMPULSE_EVENT, STOMACH_EVENT } from '../data/physiology';
 import { TRACK_CHOICE_EVENT } from '../data/track';
 import { runExam } from '../data/exam';
@@ -25,7 +27,7 @@ import {
   buildInitialSubjects, scanSubjects, markStudied,
 } from '../data/subjects';
 import { buildRomanceEvent, ROMANCE_THRESHOLD } from '../data/romance';
-import { LOCATIONS, calcCollapseRisk, DESK_STABILITY_DECAY, DESK_STABILITY_RECOVER, DESK_COLLAPSE_EVENT } from '../data/space';
+import { LOCATIONS, DESK_STABILITY_RECOVER, DESK_COLLAPSE_EVENT, buildSpaceEvent } from '../data/space';
 import {
   COMMITTEE, COMMITTEE_INCIDENTS, ASSIGN_EVENT, findPosition, findDuty,
 } from '../data/committee';
@@ -519,6 +521,17 @@ interface GameState {
   memoir: MemoirData | null;       // 终局回忆录（毕业时生成）
   assignmentPool: AssignmentPool;  // 作业处理与任务分配系统（晚修专属）
 
+  // ===== 交互与沉浸感（自由对话 + 浮层文字事件）=====
+  dialogueNpcId: string | null;      // 当前打开的对话对象（null = 未打开）
+  eventOverlay: EventOverlay | null; // 浮层文字事件（点击行为 / 空间资源点后弹出）
+
+  openDialogue: (npcId: string) => void;
+  closeDialogue: () => void;
+  // 自由输入 + 意图标签：识别意图 → 按 MBTI / 压力 / 好感生成回复 → 结算好感与压力
+  talkToNpc: (npcId: string, text: string, chosenIntent?: DialogueIntent | null) => void;
+  // 关闭浮层；空间事件在此时才结算（制造"事件感"，而非点击即加数值）
+  dismissEventOverlay: () => void;
+
   advanceNode: () => void;
   applyAction: (opt: ActionOption) => void;
   clearFantasy: () => void;        // 清除走神 / 发呆的幻想台词（UI 计时后调用）
@@ -580,6 +593,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   graduated: false,
   memoir: null,
   assignmentPool: INITIAL_ASSIGNMENT,
+  dialogueNpcId: null,
+  eventOverlay: null,
 
   advanceNode: () => set((state) => {
     const adv = advanceTimeOnce(state);
@@ -587,7 +602,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     return { ...adv, paused: false, pausedReason: '', actionLog: [...state.actionLog, entry].slice(-80) };
   }),
 
-  // 手动行为：消耗时段剩余时间（duration），推入文字事件流；时段耗尽则强制推进到下一节点。
+  // 手动行为：消耗时段剩余时间（duration），推入文字事件流 + 弹出浮层文字事件；
+  // 时段耗尽则强制推进到下一节点。若推进后立刻触发阻塞事件，浮层让位给阻塞事件。
   applyAction: (opt) => {
     set((state) => {
       if (state.pendingEvent) return {}; // 有阻塞事件时操作栏被占用，行为无效
@@ -604,7 +620,17 @@ export const useGameStore = create<GameState>((set, get) => ({
         };
         const adv = advanceTimeOnce({ ...state, timeState: { ...ts0, timeLeft: 0 } });
         const entry = makeNodeEntry(state, adv);
-        return { ...adv, paused: false, pausedReason: '', actionLog: [...state.actionLog, warn, entry].slice(-80), fantasyText: null };
+        const shortOverlay: EventOverlay = {
+          id: `ev-${ts0.day}-${state.actionLog.length}-short`,
+          title: TIME_SHORT_EVENT.title, tag: TIME_SHORT_EVENT.tag,
+          text: TIME_SHORT_EVENT.text, kind: 'action',
+        };
+        return {
+          ...adv, paused: false, pausedReason: '',
+          actionLog: [...state.actionLog, warn, entry].slice(-80),
+          fantasyText: null,
+          eventOverlay: adv.pendingEvent ? null : shortOverlay,
+        };
       }
 
       // 正常：先结算行为效果（属性 / 经济 / 冲动 / 作弊）
@@ -620,15 +646,30 @@ export const useGameStore = create<GameState>((set, get) => ({
         day: ts0.day, clock: ts, timeLeft: newLeft, nodeLabel: ts0.label,
         kind: opt.fantasy ? 'fantasy' : 'action', text,
       };
+      // 浮层文字事件：从数据字典取现场叙述（含"默读"等专用事件文案）
+      const evText = buildActionEvent(opt, ts0.label, fantasyLine);
+      const overlay: EventOverlay = {
+        id: `ev-${ts0.day}-${state.actionLog.length}-${opt.id}`,
+        title: evText.title, tag: evText.tag, text: evText.text, kind: evText.kind,
+      };
 
       // 时段耗尽：强制推进到下一节点
       if (newLeft <= 0) {
         const adv = advanceTimeOnce({ ...state, ...eff, timeState: { ...ts0, timeLeft: 0 } });
         const entry = makeNodeEntry(state, adv);
-        return { ...adv, ...eff, paused: false, pausedReason: '', actionLog: [...state.actionLog, logEntry, entry].slice(-80), fantasyText: fantasyLine };
+        return {
+          ...adv, ...eff, paused: false, pausedReason: '',
+          actionLog: [...state.actionLog, logEntry, entry].slice(-80),
+          fantasyText: fantasyLine,
+          eventOverlay: adv.pendingEvent ? null : overlay,
+        };
       }
 
-      return { ...eff, timeState: { ...ts0, timeLeft: newLeft }, actionLog: [...state.actionLog, logEntry].slice(-80), fantasyText: fantasyLine };
+      return {
+        ...eff, timeState: { ...ts0, timeLeft: newLeft },
+        actionLog: [...state.actionLog, logEntry].slice(-80),
+        fantasyText: fantasyLine, eventOverlay: overlay,
+      };
     });
   },
 
@@ -641,6 +682,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     set((state) => {
       const act = ACTIVITIES.find((a) => a.id === id);
       if (!act) return {};
+      // 时间轴联动：不在允许时段，即便绕过 UI 也不结算
+      if (!isActivityAvailable(act, state.timeState.node)) return {};
       if (!act.risk || act.risk <= 0) {
         const { stats, classEco } = applyActivityEffects(state.stats, state.classEco, act.effects);
         const social = applySocial(state, act);
@@ -772,11 +815,93 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     }),
 
-  // 主动社交：提升玩家与某 NPC 的好感（信息网络面板的"搭话"按钮）
+  // 旧"搭话"直扣好感的入口已由【自由文本对话】取代。
+  // 保留 action 签名以不破坏接口契约（§7），但 UI 不再调用它。
   befriend: (npcId) =>
     set((state) => ({
       playerRelations: { ...state.playerRelations, [npcId]: clamp((state.playerRelations[npcId] ?? 0) + 8) },
     })),
+
+  // ===== 自由文本对话（意图识别 + 动态对话记忆）=====
+  openDialogue: (npcId) => set({ dialogueNpcId: npcId }),
+  closeDialogue: () => set({ dialogueNpcId: null }),
+
+  // 玩家输入 + 可选意图标签 → 识别意图 → 按 NPC 的 MBTI / 压力 / 好感动态生成回复 → 结算
+  talkToNpc: (npcId, text, chosenIntent) =>
+    set((state) => {
+      const npc = state.npcNetwork.npcs.find((n) => n.id === npcId);
+      if (!npc) return {};
+      const intent = classifyIntent(text, chosenIntent ?? null);
+      const rel = state.playerRelations[npcId] ?? 0;
+      const result = generateNpcReply(npc, text, intent, rel);
+      const entry: DialogueEntry = {
+        day: state.timeState.day,
+        node: state.timeState.label,
+        intent,
+        playerText: text,
+        npcText: result.reply,
+        tone: result.tone,
+      };
+      const npcs = state.npcNetwork.npcs.map((n) =>
+        n.id === npcId
+          ? {
+              ...n,
+              stress: clamp(n.stress + result.stressDelta),
+              dialogue: [...(n.dialogue ?? []), entry].slice(-12), // 动态对话记忆，保留最近 12 条
+            }
+          : n,
+      );
+      const logEntry: ActionLogEntry = {
+        day: state.timeState.day, clock: state.timeState.clock,
+        timeLeft: state.timeState.timeLeft, nodeLabel: state.timeState.label,
+        kind: 'action',
+        text: `你找${npc.name}说了句「${text.slice(0, 30)}」。${result.reply}`,
+      };
+      return {
+        npcNetwork: { ...state.npcNetwork, npcs },
+        playerRelations: { ...state.playerRelations, [npcId]: clamp(rel + result.favorDelta, -100, 100) },
+        actionLog: [...state.actionLog, logEntry].slice(-80),
+      };
+    }),
+
+  // 关闭浮层文字事件：非空间事件直接关闭；空间事件在"继续"时才结算数值
+  dismissEventOverlay: () =>
+    set((state) => {
+      const ov = state.eventOverlay;
+      if (!ov) return { eventOverlay: null };
+      const p = ov.pending;
+      if (!p) return { eventOverlay: null };
+
+      const stats: Stats = { ...state.stats };
+      const eco: Economy = { ...state.economy };
+      const classEco: ClassEco = { ...state.classEco };
+      const fx = p.effects;
+      if (fx?.stats) {
+        (Object.keys(fx.stats) as (keyof Stats)[]).forEach((k) => {
+          const d = fx.stats![k];
+          if (typeof d === 'number') stats[k] = clamp(stats[k] + d);
+        });
+      }
+      if (typeof fx?.economy?.mealCard === 'number') eco.mealCard = Math.max(0, eco.mealCard + fx.economy.mealCard);
+      if (typeof fx?.economy?.cash === 'number') eco.cash = Math.max(0, eco.cash + fx.economy.cash);
+      if (typeof fx?.ecology === 'number') classEco.cohesion = clamp(classEco.cohesion + fx.ecology);
+
+      const space: SpaceState = {
+        ...state.space,
+        desk: { ...state.space.desk, stability: clamp(state.space.desk.stability + p.stabilityDelta) },
+        usedResourcesToday: [...state.space.usedResourcesToday, p.resId],
+      };
+      const logEntry: ActionLogEntry = {
+        day: state.timeState.day, clock: state.timeState.clock,
+        timeLeft: state.timeState.timeLeft, nodeLabel: state.timeState.label,
+        kind: 'action', text: ov.text,
+      };
+      return {
+        stats, economy: eco, classEco, space, eventOverlay: null,
+        actionLog: [...state.actionLog, logEntry].slice(-80),
+        ...(p.collapse ? { pendingEvent: { ...DESK_COLLAPSE_EVENT } } : {}),
+      };
+    }),
 
   // 班委权力微操：记名字 / 睁一只眼 / 包庇 / 严法（任职后可用；影响纪律、教师信任与全班好感）
   useDuty: (dutyId) =>
@@ -847,7 +972,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     }),
 
-  // 使用资源点：按类型结算效果；书山翻找带雪崩风险
+  // 使用资源点：先掷出一段"浮层文字事件"（可能找到也可能找不到、可能撞见老师 / 书山雪崩），
+  // 玩家点【继续】后由 dismissEventOverlay 才真正结算数值——避免"点击即加数值"的放置感。
   useResource: (resId) =>
     set((state) => {
       const loc = LOCATIONS.find((l) => l.id === state.space.currentLocationId);
@@ -855,54 +981,23 @@ export const useGameStore = create<GameState>((set, get) => ({
       const res = loc.resources.find((r) => r.id === resId);
       if (!res) return {};
       if (state.space.usedResourcesToday.includes(resId)) return {}; // 今日已用
-      if (state.qte || state.pendingEvent) return {}; // QTE/事件中禁用
+      if (state.qte || state.pendingEvent || state.eventOverlay) return {}; // QTE / 事件 / 浮层进行中禁用
 
-      const stats: Stats = { ...state.stats };
-      const eco: Economy = { ...state.economy };
-      const classEco: ClassEco = { ...state.classEco };
-
-      // 应用资源效果
-      const fx = res.effects;
-      if (fx?.stats) {
-        (Object.keys(fx.stats) as (keyof Stats)[]).forEach((k) => {
-          const d = fx.stats![k];
-          if (typeof d === 'number') stats[k] = clamp(stats[k] + d);
-        });
-      }
-      if (typeof fx?.economy?.mealCard === 'number') eco.mealCard = Math.max(0, eco.mealCard + fx.economy.mealCard);
-      if (typeof fx?.economy?.cash === 'number') eco.cash = Math.max(0, eco.cash + fx.economy.cash);
-      if (typeof fx?.ecology === 'number') classEco.cohesion = clamp(classEco.cohesion + fx.ecology);
-
-      // 书山翻找：判断雪崩
-      if (res.type === 'scavenge' && typeof res.deskRisk === 'number') {
-        const risk = calcCollapseRisk(res.deskRisk, state.space.desk.stability);
-        if (Math.random() < risk) {
-          // 雪崩：稳定性回满，不扣翻找收益但弹出事件
-          return {
-            stats, economy: eco, classEco,
-            space: {
-              ...state.space,
-              desk: { stability: 100, books: state.space.desk.books },
-              usedResourcesToday: [...state.space.usedResourcesToday, resId],
-            },
-            pendingEvent: { ...DESK_COLLAPSE_EVENT },
-          };
-        }
-      }
-
-      // 翻找后稳定性自然下降
-      const deskStability = res.type === 'scavenge'
-        ? clamp(state.space.desk.stability - DESK_STABILITY_DECAY)
-        : state.space.desk.stability;
-
-      return {
-        stats, economy: eco, classEco,
-        space: {
-          ...state.space,
-          desk: { ...state.space.desk, stability: deskStability },
-          usedResourcesToday: [...state.space.usedResourcesToday, resId],
+      const draft = buildSpaceEvent(res, loc.name, state.space.desk.stability);
+      const overlay: EventOverlay = {
+        id: `space-${state.timeState.day}-${state.actionLog.length}-${resId}`,
+        title: draft.title,
+        tag: draft.tag,
+        text: draft.text,
+        kind: 'space',
+        pending: {
+          resId,
+          effects: draft.effects,
+          stabilityDelta: draft.stabilityDelta,
+          collapse: draft.collapse,
         },
       };
+      return { eventOverlay: overlay };
     }),
 
   // ===== 作业处理与任务分配系统（晚修专属）：动作 =====
@@ -1195,6 +1290,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       logStream: [],
       actionLog: [],
       fantasyText: null,
+      dialogueNpcId: null,
+      eventOverlay: null,
       paused: false,
       pausedReason: '',
       graduated: false,

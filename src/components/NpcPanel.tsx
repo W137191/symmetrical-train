@@ -1,12 +1,12 @@
 import { useGameStore } from '../store/gameStore';
 
-// NPC 信息网络面板：名册（番号 / 小团体 / 压力）+ 玩家好感 + 主动社交 + 最近八卦流
+// NPC 信息网络面板：名册（番号 / 小团体 / 压力）+ 玩家好感 + 自由文本对话入口 + 最近八卦流
 export function NpcPanel() {
   const npcNetwork = useGameStore((s) => s.npcNetwork);
   const playerRelations = useGameStore((s) => s.playerRelations);
   const cohesion = useGameStore((s) => s.classEco.cohesion);
-  const befriend = useGameStore((s) => s.befriend);
-  const locked = useGameStore((s) => !!s.qte || !!s.pendingEvent);
+  const openDialogue = useGameStore((s) => s.openDialogue);
+  const locked = useGameStore((s) => !!s.qte || !!s.pendingEvent || !!s.eventOverlay);
 
   return (
     <section className="npc">
@@ -14,6 +14,7 @@ export function NpcPanel() {
         信息网络
         <span className="npc__count">在册 {npcNetwork.npcs.length} 人 · 凝聚力 {cohesion}</span>
       </div>
+      <div className="npc__hint">点【对话】可以自己打字，说得好不好、对方心情如何，都会影响他的反应。</div>
 
       <ul className="npc__roster">
         {npcNetwork.npcs.map((n) => {
@@ -38,8 +39,8 @@ export function NpcPanel() {
                 </span>
                 <span className="npc__rel-val">{rel}</span>
               </div>
-              <button className="npc__btn" disabled={locked} onClick={() => befriend(n.id)}>
-                搭话
+              <button className="npc__btn" disabled={locked} onClick={() => openDialogue(n.id)}>
+                对话
               </button>
               {n.remedial && (
                 <div className="npc__observe">观察：他高一的{n.remedial}全忘光了，现在正在疯狂补救。</div>

@@ -1144,3 +1144,151 @@ body {
   text-shadow: 0 0 8px rgba(200,120,255,0.8);
 }
 .fantasy__sub { margin-top: 10px; font-size: 12px; color: rgba(255,255,255,0.7); }
+
+/* 主按钮（对话发送 / 选中态） */
+.btn--primary {
+  background: var(--pen-red);
+  border-color: var(--pen-red);
+  color: #fff;
+  font-weight: 600;
+}
+.btn--primary:hover { background: #a93226; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ===== 活动中心 · 时间轴联动 ===== */
+.activity__window {
+  font-size: 12px; color: var(--ink-soft); line-height: 1.6;
+  border-left: 3px solid var(--accent); padding-left: 8px; margin-bottom: 10px;
+}
+.activity__item--locked .activity__desc { opacity: 0.6; }
+.activity__btn--locked {
+  background: #e6e1d3; color: var(--ink-soft);
+  border-style: dashed; text-decoration: line-through;
+  text-decoration-color: rgba(107,107,107,0.5);
+}
+.activity__locked-hint {
+  font-size: 11.5px; color: var(--pen-red); line-height: 1.6;
+  margin-top: 2px; padding-left: 2px;
+}
+
+/* 空间面板：行动前提示 */
+.space__loc-hint {
+  font-size: 11.5px; color: var(--ink-soft); line-height: 1.6;
+  border-left: 3px solid var(--accent); padding-left: 8px; margin-bottom: 10px;
+}
+
+/* ===== 自由文本对话子界面 ===== */
+.npc__hint {
+  font-size: 11.5px; color: var(--ink-soft); line-height: 1.6;
+  margin: -4px 0 10px;
+}
+.dlg {
+  position: fixed; inset: 0; z-index: 70;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(43,43,43,0.42); padding: 16px;
+}
+.dlg__card {
+  width: 100%; max-width: 560px; max-height: 88vh;
+  display: flex; flex-direction: column;
+  background: var(--paper); border: 2px solid var(--ink-soft);
+  box-shadow: 6px 6px 0 rgba(43,43,43,0.14);
+}
+.dlg__head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  padding: 12px 14px; border-bottom: 2px solid var(--pen-red);
+}
+.dlg__name { font-size: 17px; font-weight: 700; color: var(--ink); }
+.dlg__meta { font-size: 11.5px; color: var(--ink-soft); margin-top: 2px; }
+.dlg__close {
+  font-family: inherit; font-size: 12px; padding: 3px 10px;
+  border: 1px dashed var(--border); background: transparent;
+  color: var(--ink-soft); cursor: pointer; border-radius: 3px;
+}
+.dlg__close:hover { background: #e6e0d2; }
+.dlg__mood {
+  font-size: 12px; color: #8a6d3b; line-height: 1.7;
+  padding: 8px 14px; border-bottom: 1px dashed var(--border);
+  background: rgba(192,57,43,0.05);
+}
+.dlg__log {
+  flex: 1; min-height: 120px; max-height: 300px; overflow-y: auto;
+  padding: 10px 14px;
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, var(--paper-line) 28px);
+}
+.dlg__empty { font-size: 12.5px; color: var(--ink-soft); line-height: 1.8; padding: 12px 0; }
+.dlg__entry { margin-bottom: 12px; }
+.dlg__you, .dlg__npc { font-size: 13px; line-height: 1.75; color: var(--ink); }
+.dlg__you { margin-bottom: 4px; }
+.dlg__npc {
+  border-left: 3px solid var(--accent); padding: 4px 8px;
+  background: rgba(74,107,124,0.06);
+}
+.dlg__npc--warm { border-left-color: #4a7c4a; background: rgba(74,124,74,0.07); }
+.dlg__npc--cold { border-left-color: var(--ink-soft); }
+.dlg__npc--mock { border-left-color: #7a4fb0; background: rgba(122,79,176,0.07); }
+.dlg__npc--ignore { border-left-color: #b9ad8e; color: var(--ink-soft); font-style: italic; }
+.dlg__who {
+  display: inline-block; font-weight: 700; color: var(--accent);
+  margin-right: 6px; font-size: 12px;
+}
+.dlg__you .dlg__who { color: var(--pen-red); }
+.dlg__tone {
+  display: inline-block; margin-left: 8px; font-size: 10.5px;
+  color: var(--ink-soft); border: 1px solid var(--border);
+  padding: 0 4px; border-radius: 2px; font-style: normal;
+}
+.dlg__when { font-size: 10.5px; color: var(--ink-soft); margin-top: 3px; text-align: right; }
+.dlg__composer { padding: 10px 14px 12px; border-top: 1px solid var(--border); }
+.dlg__tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.dlg__tags-label { font-size: 11px; color: var(--ink-soft); margin-right: 2px; }
+.dlg__tag {
+  font-family: inherit; font-size: 11.5px; padding: 2px 10px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--panel); color: var(--ink); cursor: pointer;
+}
+.dlg__tag:hover { background: #e6e0d2; }
+.dlg__tag--active {
+  background: var(--pen-red); border-color: var(--pen-red); color: #fff; font-weight: 600;
+}
+.dlg__tag-clear {
+  font-family: inherit; font-size: 11px; border: none; background: transparent;
+  color: var(--ink-soft); text-decoration: underline; cursor: pointer;
+}
+.dlg__input {
+  width: 100%; resize: vertical; font-family: inherit; font-size: 13px; line-height: 1.7;
+  color: var(--ink); background: #fff; border: 1px dashed var(--ink-soft);
+  border-radius: 3px; padding: 8px 10px;
+}
+.dlg__input:focus { outline: none; border-color: var(--pen-red); }
+.dlg__actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.dlg__hint { flex: 1; font-size: 11px; color: var(--ink-soft); }
+
+/* ===== 浮层文字事件（行为 / 空间行动）===== */
+.evov {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(43,43,43,0.38); padding: 16px;
+}
+.evov__card {
+  width: 100%; max-width: 520px;
+  background: var(--paper); border: 1px solid var(--ink-soft);
+  border-left: 4px solid var(--pen-red); padding: 18px 20px 14px;
+  box-shadow: 5px 5px 0 rgba(43,43,43,0.14);
+  animation: evov-in 0.18s ease-out;
+}
+@keyframes evov-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.evov__card--space { border-left-color: var(--accent); }
+.evov__card--fantasy { border-left-color: #7a4fb0; }
+.evov__tag {
+  font-size: 11px; color: var(--ink-soft); letter-spacing: 1px;
+  border-bottom: 1px dashed var(--border); padding-bottom: 4px; margin-bottom: 8px;
+}
+.evov__title { font-size: 17px; font-weight: 700; color: var(--pen-red); margin-bottom: 10px; }
+.evov__card--space .evov__title { color: var(--accent); }
+.evov__card--fantasy .evov__title { color: #7a4fb0; }
+.evov__text { font-size: 14.5px; line-height: 1.95; color: var(--ink); margin: 0 0 10px; }
+.evov__note { font-size: 11.5px; color: var(--ink-soft); margin-bottom: 10px; }
+.evov__foot { display: flex; align-items: center; justify-content: space-between; }
+.evov__esc { font-size: 11px; color: var(--ink-soft); }
+.evov__btn { font-size: 13px; padding: 5px 18px; border-color: var(--pen-red); color: var(--pen-red); font-weight: 600; }
+.evov__btn:hover { background: rgba(192,57,43,0.08); }

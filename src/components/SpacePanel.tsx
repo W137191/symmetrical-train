@@ -30,7 +30,7 @@ export function SpacePanel() {
   const space = useGameStore((s) => s.space);
   const navigateLocation = useGameStore((s) => s.navigateLocation);
   const useResource = useGameStore((s) => s.useResource);
-  const locked = useGameStore((s) => !!s.qte || !!s.pendingEvent);
+  const locked = useGameStore((s) => !!s.qte || !!s.pendingEvent || !!s.eventOverlay);
 
   const currentLoc = LOCATIONS.find((l) => l.id === space.currentLocationId);
 
@@ -89,6 +89,7 @@ export function SpacePanel() {
         <div className="space__location">
           <div className="space__loc-name">{currentLoc.name}</div>
           <div className="space__loc-desc">{currentLoc.desc}</div>
+          <div className="space__loc-hint">每次行动都会先弹出一段现场叙述；找到什么、撞见谁，都要看完才知道。</div>
           <ul className="space__resources">
             {currentLoc.resources.map((res) => {
               const used = space.usedResourcesToday.includes(res.id);
@@ -107,7 +108,7 @@ export function SpacePanel() {
                     disabled={locked || used}
                     onClick={() => useResource(res.id)}
                   >
-                    {used ? '已使用' : res.type === 'scavenge' ? '翻找' : res.type === 'shop' ? '消费' : '使用'}
+                    {used ? '已使用' : res.type === 'scavenge' ? '查找' : res.type === 'shop' ? '消费' : '使用'}
                   </button>
                 </li>
               );

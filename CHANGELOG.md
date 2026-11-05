@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 2026-11-05 · 交互与沉浸感大重构（自由对话 + 浮层事件 + 活动时间窗）
+> 玩家反馈"退化成了点击按钮加数值的放置游戏"，本次把交互内核从"按钮直扣数值"改为"文字感知 + 事件感"。第四项（真实/幻想双轨 UI 滤镜 `gameMode`）按用户后续指令取消，未实现；原有走神幻想滤镜保留。
+
+- **一、NPC 互动：从"搭话按钮"升级为【自由文本 + 意图识别】**
+  - 取消 `NpcPanel` 里直接 +8 好感的【搭话】按钮（store 的 `befriend` 仅保留签名以不破坏接口契约 §7，UI 不再调用）。点任意 NPC 改为打开【对话子界面】。
+  - `types.ts`：`Npc` 增 `dialogue: DialogueEntry[]`（动态对话记忆，保留最近 12 条）；新增 `DialogueIntent`（关心/试探/求助/调侃/挑衅/随口）、`DialogueEntry`（含 tone 态度与文本，绝不暴露数值）。
+  - 新增 `src/data/dialogue.ts`（数据驱动）：`INTENT_KEYWORDS` 关键词识别 + 快捷标签覆盖、`isAbsurd` 离谱输入判定、`polishText` 润色（净化口语 / 补称谓 / 补问句）、`mbtiPersona` 把 MBTI 映射为 4 类人格（外倾/内倾 × 情感/思考）、`REPLY_POOL` 人格×意图×语气模板池、`disposition` 用玩家好感 + NPC 压力算接话意愿、`generateNpcReply` 动态生成回复并结算好感/压力。离谱输入会被拒绝、阴阳怪气或无视；高压 + 挑衅会让 NPC 压力上升；试探具体科目时 NPC 会接上该科目且绝不露数字。
+  - 新增 `NpcDialoguePanel.tsx`：自由输入框（Enter 发送 / Shift+Enter 换行）+ 5 枚意图快捷标签 + 【润色】+【发送】+ 动态对话记录（按语气配色）+ 只给主观描述的【当前气氛】（`moodLabel`，不含数值）。`gameStore` 新增 `dialogueNpcId` / `openDialogue` / `closeDialogue` / `talkToNpc`，并把对话写进 `actionLog` 文字事件流。
+- **二、空间行动：增加"事件感"与随机性**
+  - `types.ts` 新增 `EventOverlay` / `SpaceEventSettlement`。`gameStore` 新增 `eventOverlay` 与 `dismissEventOverlay`：`useResource` 改为**只弹浮层、不结算**，玩家点【继续】后才应用数值并标记"今日已用"，制造"读完才知道找到没有"的事件感。
+  - `data/space.ts` 新增 `SPACE_EVENT_POOL`（13 个资源点各配"达成 / 落空"两条现场叙述，含玩家举例的课桌顶层【查找】："摸到了一手灰……在死党的英语书下面抽出了它，上面还沾着半块薯片渣"）、`TYPE_FALLBACK` 兜底池、`buildSpaceEvent` 随机抽取 + 判定书山雪崩 + 决定结算效果（找不到则不给收益）。
+  - `data/actions.ts` 新增 `ACTION_EVENTS`（含玩家举例的【默读】："班主任从后门悄悄靠近，你立刻调动面部肌肉，开始无声地快速念经。班主任满意地走开了"）、`TIME_SHORT_EVENT`、`buildActionEvent`；`applyAction` 现在每次行为弹出浮层文字事件（若推进时段立刻触发阻塞事件，浮层让位）。
+  - 新增 `FloatingEvent.tsx` 全屏浮层（Esc / Enter / 点击遮罩关闭）；`SpacePanel` 按钮文案由"翻找"改为【查找】，并提示"结果要等看完才算数"。
+- **三、活动中心的时间轴联动**
+  - `ActivityDef` 增 `allowedNodes: TimeNode[]` 与 `lockedHint`（不可用时的具体提示），8 项活动逐一配置；新增 `isActivityAvailable(a, node)` 供 store 与 UI 共用。
+  - `ActivityCenter` 读取 `timeState.node` / `label`：不在时段的按钮置灰（虚线 + 删除线）并显示提示，如"现在在上课，去小卖部会被抓"；`runActivity` 在 store 层也做防御性校验，绕过 UI 同样不结算。
+- **样式**：`theme.css` 新增对话弹窗 `.dlg*`、浮层事件 `.evov*`、活动锁定 `.activity__*--locked` / `.activity__locked-hint`、`.btn--primary`、`.npc__hint` / `.space__loc-hint`；沿用草稿纸米黄底 + 红笔批改，无二次元 / 高饱和滤镜。
+- **验证**：`tsc --noEmit` 通过、`npm run build` 通过（79 模块）；esbuild + node 冒烟测试 48 项全过（意图识别 / 润色 / 离谱判定 / MBTI 差异 / 找到与找不到随机性 / 雪崩 / 活动时间窗 / store 延迟结算时序 / 重置清理）。
+
 ## 2026-10-31 · 学习进度 UI 重构：标签化 + 书本磨损 + 情报战
 - **废除所有百分比进度条**：学科掌握度改为 5 级主观标签（【一片空白】/【一知半解】/【渐入佳境】/【融会贯通】/【登峰造极】，见 `subjects.ts` 的 `MASTERY_TIERS`/`tierOf`），知识点与答题模板各显示一枚标签徽章（按层级配色，绝不显示数字）。
 - **书本磨损物理反馈**：`bookWearOf(k,t)` 由（知识点+模板）均值推算磨损度 全新➔书页卷边➔布满笔记与红笔批注➔快被翻烂了；新增 `BookIcon.tsx`（内联 SVG，按磨损度变化外观 + 蒙尘灰点叠层）。`dustOf(lastStudiedDay, day)`：一个月（30 天）没碰即蒙尘，提示"遗忘曲线正在起作用"。

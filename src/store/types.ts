@@ -72,6 +72,19 @@ export interface MeditationFragment {
   text: string;
 }
 
+// 对话意图：玩家与 NPC 交流时表达的取向（数据驱动，UI 以快捷标签呈现）
+export type DialogueIntent = 'care' | 'probe' | 'ask' | 'tease' | 'provoke' | 'neutral';
+
+// 动态对话记忆：NPC 对每一次交流的印象（玩家可见的"聊天记录"，绝不暴露 NPC 数值）
+export interface DialogueEntry {
+  day: number;
+  node: string;                     // 发生时段名（仅作回忆锚点）
+  intent: DialogueIntent;           // 玩家当时的意图
+  playerText: string;               // 玩家说了什么
+  npcText: string;                  // NPC 回的什么
+  tone: 'warm' | 'neutral' | 'cold' | 'mock' | 'ignore'; // NPC 当时的态度
+}
+
 // ===== NPC 与信息网络（沙盒核心）=====
 // NPC 拥有独立活跃的社交网络与丰富的官方 / 地下活动
 export interface Npc {
@@ -84,6 +97,7 @@ export interface Npc {
   relations: Record<string, number>; // 对其他 NPC 的关系值（-100~100）
   remedial?: string;               // 正在补救的科目（遗忘曲线下的同辈压力；观察可得）
   slacked?: boolean;               // 是否曾假期摆烂导致遗忘
+  dialogue: DialogueEntry[];        // 动态对话记忆（最近若干次交流；绝不暴露数值）
   // ===== 隐藏学业状态（玩家不可见数值，只能经"观察课桌 / 打听"推断）=====
   hiddenMastery: Record<string, number>; // 各科目真实熟练度 0-100（绝不向玩家展示）
   lastStudied: Record<string, number>;   // 各科目最近学习到的天数（驱动灰尘/生锈推断）
@@ -233,6 +247,25 @@ export interface ActionLogEntry {
   nodeLabel: string;   // 当前时段名（如 早读）
   kind: 'action' | 'fantasy' | 'warn' | 'system';
   text: string;        // 沉浸叙述文本
+}
+
+// ===== 浮层文字事件（交互与沉浸感）=====
+// 点击底部行为 / 空间资源点时弹出的叙述层。空间事件额外携带"延迟结算"数据：
+// 玩家读完文字、点【继续】后才真正应用数值，制造"事件感"而非"点击即加数值"。
+export interface SpaceEventSettlement {
+  resId: string;
+  effects: { stats?: Partial<Stats>; economy?: Partial<Economy>; ecology?: number };
+  stabilityDelta: number; // 课桌稳定度变化（翻找会变乱）
+  collapse: boolean;      // 是否触发书山雪崩（继续后弹出阻塞事件）
+}
+
+export interface EventOverlay {
+  id: string;
+  title: string;
+  tag: string;                        // 场景锚点，如「早读 · 默读」「教室 · 课桌顶层」
+  text: string;                       // 沉浸叙述文本
+  kind: 'action' | 'fantasy' | 'space';
+  pending?: SpaceEventSettlement;     // 仅 kind='space'：继续时结算
 }
 
 // 高中回忆录（终局）：汇总三年作息模板、关键抉择与人际矩阵
