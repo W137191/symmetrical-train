@@ -1,6 +1,10 @@
 // 空间与进度系统数据（数据驱动）：校园地图、资源节点、书山雪崩 QTE
 // 所有文案与数值集中在此，逻辑只消费
-import type { Location, ResourcePoint, PendingEvent, Stats, Economy } from '../store/types';
+import { TimeNode } from '../store/types';
+import type {
+  Location, ResourcePoint, PendingEvent, Stats, Economy,
+  TeacherPosition, OuterItem, DrawerItem,
+} from '../store/types';
 
 // ===== 资源点 =====
 const R_DESK_TOP: ResourcePoint = {
@@ -171,6 +175,74 @@ export const DESK_STABILITY_DECAY = 14;
 
 // 过夜恢复课桌稳定性
 export const DESK_STABILITY_RECOVER = 40;
+
+// ===== 第一人称视角遮挡与空间几何：教师站位 + 柜筒视线博弈 =====
+
+// 课堂上老师常驻教室盯着；非上课时段（课间 / 午休 / 周末 / 宿舍）多不在教室
+// 早读（MORNING_READ）亦为受监督时段：班主任 / 科任老师在前排盯，故纳入课堂情境
+const CLASS_NODES = new Set<TimeNode>([
+  TimeNode.MORNING_READ, TimeNode.CLASS_MORNING, TimeNode.CLASS_AFTERNOON,
+  TimeNode.EVENING_STUDY, TimeNode.SUBJECT_STUDY, TimeNode.FLAG_CEREMONY, TimeNode.MORNING_RUN,
+]);
+
+// 当前时间节点是否处于"老师在教室盯着"的课堂情境
+export function isClassNode(node: TimeNode): boolean {
+  return CLASS_NODES.has(node);
+}
+
+// 老师站位演化：上课时多在讲台 / 巡视到身后，非上课多在走廊外或办公室
+export function rollTeacherPosition(node: TimeNode): TeacherPosition {
+  if (!CLASS_NODES.has(node)) return 'AWAY';
+  const r = Math.random();
+  if (r < 0.58) return 'PODIUM';   // 讲台上
+  if (r < 0.85) return 'BEHIND';   // 巡视到后门 / 你背后
+  return 'AWAY';                    // 暂时走开（去办公室 / 走廊）
+}
+
+// 后方视野：老师从背后能否看见最外层违禁品
+// 厚书堵住最外层 -> 只看见书背；否则手机 / 小说一瞥即见
+export function seenFromBehind(coverBook: boolean, outerItem: OuterItem): boolean {
+  if (coverBook) return false;
+  return outerItem === 'phone' || outerItem === 'novel';
+}
+
+// 柜筒初始内容（数据驱动；小说 / 手机为违禁品）
+export const INITIAL_DRAWER_CONTENTS: DrawerItem[] = [
+  { id: 'wusan', name: '《五三》', contraband: false },
+  { id: 'oxford', name: '《牛津高阶词典》', contraband: false },
+  { id: 'novel', name: '一本没看完的小说', contraband: true },
+  { id: 'phone', name: '手机', contraband: true },
+  { id: 'mathpaper', name: '数学卷子', contraband: false },
+];
+
+// UI 展示标签（集中在此，组件不写死文案）
+export const TEACHER_POS_LABEL: Record<TeacherPosition, string> = {
+  PODIUM: '老师在讲台上',
+  BEHIND: '老师在你背后',
+  AWAY: '老师不在教室',
+};
+export const TEACHER_POS_HINT: Record<TeacherPosition, string> = {
+  PODIUM: '前方，看不到柜筒内部；但低头动作太大，极易被点名',
+  BEHIND: '顺着你肩膀往下看——最外层有违禁品就人赃并获',
+  AWAY: '随便看、随便摸',
+};
+export const OUTER_ITEM_LABEL: Record<OuterItem, string> = {
+  none: '什么都没露', phone: '手机', novel: '小说', snack: '零食',
+};
+
+// 人赃并获：阻塞事件（被抓后强制处理，扣诚信 / 教师信任 / 加压）
+export const DESK_CAUGHT_EVENT: PendingEvent = {
+  id: 'desk-caught',
+  title: '人赃并获！',
+  desc: '班主任从你背后探过头，正好看见你桌斗最外层那本小说。她没说话，只把你叫去了办公室。走廊很长，你听见自己的心跳。',
+  options: [
+    { label: '低着头跟他去办公室', integrity: -25, teacherTrust: -15, stress: 15 },
+    { label: '把书塞回去装傻', integrity: -12, teacherTrust: -10, stress: 20 },
+  ],
+};
+
+// 低头被点名（无实物，仅浮层警告，被迫抬头）
+export const HEAD_DOWN_WARN = '那个谁，低着头在桌子底下干嘛呢？把头抬起来！';
 
 // ===== 浮层文字事件（空间行动的事件感与随机性）=====
 // 每个资源点配若干条"现场叙述"，found 决定这次行动有没有达成目的。

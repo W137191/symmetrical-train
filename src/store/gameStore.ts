@@ -6,6 +6,7 @@ import {
   type CommitteeState, type ConductState, type RoutinePlan, type LogEntry, type MemoirData,
   type AssignmentPool, type AssignmentEvent, type SubjectData, type ActionLogEntry,
   type DialogueEntry, type DialogueIntent, type EventOverlay,
+  type TeacherPosition, type OuterItem,
 } from './types';
 import { getDaySchedule, WEEKDAY_LABELS, gradeFromDay, NODE_DURATION, addMinutes } from '../data/schedule';
 import { NODE_ACTIONS, FANTASY_LINES, buildActionEvent, TIME_SHORT_EVENT, type ActionOption } from '../data/actions';
@@ -27,7 +28,11 @@ import {
   buildInitialSubjects, scanSubjects, markStudied,
 } from '../data/subjects';
 import { buildRomanceEvent, ROMANCE_THRESHOLD } from '../data/romance';
-import { LOCATIONS, DESK_STABILITY_RECOVER, DESK_COLLAPSE_EVENT, buildSpaceEvent } from '../data/space';
+import {
+  LOCATIONS, DESK_STABILITY_RECOVER, DESK_COLLAPSE_EVENT, buildSpaceEvent,
+  DESK_CAUGHT_EVENT, HEAD_DOWN_WARN, seenFromBehind, rollTeacherPosition, isClassNode,
+  INITIAL_DRAWER_CONTENTS,
+} from '../data/space';
 import {
   COMMITTEE, COMMITTEE_INCIDENTS, ASSIGN_EVENT, findPosition, findDuty,
 } from '../data/committee';
@@ -50,9 +55,17 @@ const INITIAL_PERFORMANCE: Performance = { score: 460, rank: 25 };
 const INITIAL_SUBJECTS: Record<string, SubjectData> = buildInitialSubjects();
 const INITIAL_SPACE: SpaceState = {
   currentLocationId: 'classroom',
-  desk: { stability: 80, books: 12 },
+  desk: {
+    stability: 80, books: 12,
+    coverBook: false, outerItem: 'none',
+    contents: INITIAL_DRAWER_CONTENTS.map((x) => ({ ...x })),
+    peekingItem: null, holding: null, drawerView: false,
+  },
   usedResourcesToday: [],
 };
+
+// 教师初始站位：开局在教室，讲台上
+const INITIAL_TEACHER_POS: TeacherPosition = 'PODIUM';
 const INITIAL_COMMITTEE: CommitteeState = {
   positionId: null, teacherTrust: 50, discipline: 50, incidentsHandled: 0, assignOffered: false,
 };
@@ -274,6 +287,7 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
     const ev = maybeTriggerEvent({ ...state, physiology: physiologyTick }, grade, state.playerProfile.track);
     return {
       timeState, physiology: physiologyTick,
+      teacherPos: rollTeacherPosition(entry.node),
       ...(meditation ? { meditation } : {}),
       ...(ev ? { pendingEvent: ev } : {}),
     };
@@ -362,6 +376,7 @@ function advanceTimeOnce(state: GameState): Partial<GameState> {
   return {
     timeState, stats, economy, physiology, npcNetwork: npcNetworkGraded, playerProfile: profile,
     performance, committee, assignmentPool: poolGraded, subjects,
+    teacherPos: rollTeacherPosition(entry.node),
     ...(evMutable ? { pendingEvent: evMutable } : {}), romanceNpcId, space, meditation: null,
   };
 }
@@ -505,6 +520,7 @@ interface GameState {
   // 阻塞事件：选科 / 胃病 / 物理暴击；出现时操作栏被其选项占据
   pendingEvent: PendingEvent | null;
   space: SpaceState;               // 空间与进度系统（地图、资源点、课桌）
+  teacherPos: TeacherPosition;     // 教师当前站位（第一人称视角遮挡 / 柜筒视线博弈）
   committee: CommitteeState;       // 班委权力系统（职务 / 教师信任 / 班级纪律）
   conduct: ConductState;           // 操行与暗面（学术诚信 / 作弊记录 / 请假天数）
   started: boolean;                // 是否已完成开局问卷（人物卡生成）
@@ -541,6 +557,14 @@ interface GameState {
   befriend: (npcId: string) => void;
   navigateLocation: (locId: string, dayOver?: boolean) => void;
   useResource: (resId: string) => void;
+  // 第一人称视角遮挡系统：柜筒视线博弈（教师站位联动）
+  lookIntoDrawer: () => void;      // 低头看柜筒（动作幅度大；讲台 90% 被点名，背后 = 人赃并获）
+  blindReach: () => void;          // 盲摸（坐姿正常手伸进柜筒；前方看不出异常，后方暴露违禁品仍被抓）
+  takeDrawerItem: (itemId: string) => void; // 低头视角下精准取出物品
+  closeDrawerView: () => void;     // 抬起头，关闭第一人称视角
+  setCoverBook: (on: boolean) => void;      // 用厚书堵最外层（后方隐蔽度 +80%）
+  setOuterItem: (item: OuterItem) => void;  // 把某物塞到最外面 / 收起
+  discardHolding: () => void;      // 把手中物品放回柜筒
   useDuty: (dutyId: string) => void;
   resignPosition: () => void;
   // 时间托管 / 快进
@@ -579,6 +603,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   qte: null,
   pendingEvent: null,
   space: INITIAL_SPACE,
+  teacherPos: INITIAL_TEACHER_POS,
   committee: INITIAL_COMMITTEE,
   conduct: INITIAL_CONDUCT,
   started: false,
@@ -1000,6 +1025,121 @@ export const useGameStore = create<GameState>((set, get) => ({
       return { eventOverlay: overlay };
     }),
 
+  // ===== 第一人称视角遮挡系统：柜筒视线博弈 =====
+  // 低头看柜筒：弯腰低头，第一人称看进柜筒内部。动作幅度极大，安全度完全取决于老师站位。
+  lookIntoDrawer: () =>
+    set((state) => {
+      if (state.pendingEvent || state.eventOverlay) return {};
+      // 动作瞬间：课堂上老师可能"刚好巡视到你身后"（不破坏已显示的指示，只在此刻重掷）
+      let pos = state.teacherPos;
+      if (isClassNode(state.timeState.node) && pos !== 'BEHIND' && Math.random() < 0.30) pos = 'BEHIND';
+      const desk = state.space.desk;
+      const holdingItem = desk.holding ? desk.contents.find((c) => c.id === desk.holding) : null;
+      const peekingContraband = desk.peekingItem
+        ? (desk.contents.find((c) => c.id === desk.peekingItem)?.contraband ?? false)
+        : false;
+      const exposed = seenFromBehind(desk.coverBook, desk.outerItem);
+      // 背后：最外层违禁品暴露 / 正看违禁品 / 手里有违禁品 -> 人赃并获
+      if (pos === 'BEHIND' && (exposed || peekingContraband || (holdingItem?.contraband ?? false))) {
+        return { teacherPos: 'BEHIND', pendingEvent: { ...DESK_CAUGHT_EVENT } };
+      }
+      // 讲台：低头幅度大，90% 被点名；若手里正拿着违禁品，直接人赃并获
+      if (pos === 'PODIUM') {
+        if (Math.random() < 0.90) {
+          if (holdingItem?.contraband) {
+            return { teacherPos: 'PODIUM', pendingEvent: { ...DESK_CAUGHT_EVENT } };
+          }
+          return {
+            teacherPos: 'PODIUM',
+            eventOverlay: {
+              id: `headdown-${state.timeState.day}-${state.actionLog.length}`,
+              title: '抬头！', tag: '教室 · 柜筒', text: HEAD_DOWN_WARN, kind: 'warn',
+            },
+          };
+        }
+      }
+      // 安全：打开第一人称柜筒视角（精准定位，但此刻老师不在危险位）
+      return { teacherPos: pos, space: { ...state.space, desk: { ...desk, drawerView: true } } };
+    }),
+
+  // 盲摸：坐姿正常，手伸进柜筒摸。前方老师看不出异常；后方暴露违禁品仍会被抓。
+  blindReach: () =>
+    set((state) => {
+      if (state.pendingEvent || state.eventOverlay) return {};
+      let pos = state.teacherPos;
+      if (isClassNode(state.timeState.node) && pos !== 'BEHIND' && Math.random() < 0.30) pos = 'BEHIND';
+      const desk = state.space.desk;
+      if (pos === 'BEHIND' && seenFromBehind(desk.coverBook, desk.outerItem)) {
+        return { teacherPos: 'BEHIND', pendingEvent: { ...DESK_CAUGHT_EVENT } };
+      }
+      // 盲摸低效：低概率摸到目标，且易发出声音（讲台可能被听见）
+      const madeNoise = Math.random() < 0.18;
+      if (pos === 'PODIUM' && madeNoise) {
+        return {
+          teacherPos: 'PODIUM',
+          eventOverlay: {
+            id: `reach-${state.timeState.day}-${state.actionLog.length}`,
+            title: '窸窣声', tag: '教室 · 柜筒',
+            text: '你手在桌斗里摸索，发出一阵窸窣声。前排的同学回头看了你一眼，老师也停下了板书。你赶紧把手抽出来，装作在找橡皮。',
+            kind: 'warn',
+          },
+        };
+      }
+      const picked = desk.contents[Math.floor(Math.random() * desk.contents.length)];
+      const got = Math.random() < 0.55 ? picked : null;
+      const text = got
+        ? `你保持坐姿，手在桌斗里盲摸了一阵，指尖碰到${got.name}，你把它攥在手里。`
+        : '你保持坐姿，手在桌斗里盲摸了一阵，只摸到一手灰和几张废纸，要找的东西没碰到。';
+      const space = got
+        ? { ...state.space, desk: { ...desk, holding: got.id } }
+        : state.space;
+      return {
+        teacherPos: pos, space,
+        eventOverlay: {
+          id: `reach-${state.timeState.day}-${state.actionLog.length}`,
+          title: '盲摸', tag: '教室 · 柜筒', text, kind: 'space',
+        },
+      };
+    }),
+
+  // 低头视角下精准取出物品（仅第一人称视角打开时可用）
+  takeDrawerItem: (itemId) =>
+    set((state) => {
+      const desk = state.space.desk;
+      if (!desk.drawerView) return {};
+      const item = desk.contents.find((c) => c.id === itemId);
+      if (!item) return {};
+      return {
+        space: { ...state.space, desk: { ...desk, holding: itemId, peekingItem: itemId } },
+        eventOverlay: {
+          id: `take-${state.timeState.day}-${state.actionLog.length}`,
+          title: '取出', tag: '教室 · 柜筒透视',
+          text: `你低头精准地抽出${item.name}，攥在手心。${item.contraband ? '这东西要是被看见就完了。' : '总算拿到了。'}`,
+          kind: 'space',
+        },
+      };
+    }),
+
+  closeDrawerView: () =>
+    set((state) => ({
+      space: { ...state.space, desk: { ...state.space.desk, drawerView: false, peekingItem: null } },
+    })),
+
+  setCoverBook: (on) =>
+    set((state) => ({
+      space: { ...state.space, desk: { ...state.space.desk, coverBook: on } },
+    })),
+
+  setOuterItem: (item) =>
+    set((state) => ({
+      space: { ...state.space, desk: { ...state.space.desk, outerItem: item } },
+    })),
+
+  discardHolding: () =>
+    set((state) => ({
+      space: { ...state.space, desk: { ...state.space.desk, holding: null } },
+    })),
+
   // ===== 作业处理与任务分配系统（晚修专属）：动作 =====
 
   // 进入晚修作业冲刺：仅在晚修节点、当日尚未生成时，按今日课表生成作业池
@@ -1282,6 +1422,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       qte: null,
       pendingEvent: null,
       space: INITIAL_SPACE,
+      teacherPos: INITIAL_TEACHER_POS,
       committee: INITIAL_COMMITTEE,
       conduct: INITIAL_CONDUCT,
       started: false,

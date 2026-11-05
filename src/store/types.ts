@@ -188,10 +188,33 @@ export interface Location {
   resources: ResourcePoint[];
 }
 
-// 课桌状态：稳定性越低越容易书山雪崩；books 为当前堆书数量
+// ===== 第一人称视角遮挡与空间几何系统（柜筒视线博弈）=====
+// 教师站位：决定玩家拿东西的安全度，与【低头看 / 盲摸】动作联动判定
+export type TeacherPosition = 'PODIUM' | 'BEHIND' | 'AWAY';
+// PODIUM：老师在讲台上（前方，看不到柜筒内部；但低头动作幅度大，90% 概率被点名）
+// BEHIND：老师在后门 / 你背后（顺着肩膀往下看，最外层藏违禁品或你正低头看小说 = 人赃并获）
+// AWAY：   老师在走廊外 / 办公室（随便看、随便摸）
+
+// 柜筒最外层暴露的违禁品类型（玩家可主动把东西塞到最外面）
+export type OuterItem = 'none' | 'phone' | 'novel' | 'snack';
+
+// 柜筒内部平铺叠放的物品（第一人称低头视角展示；盲摸 / 取出时从中取）
+export interface DrawerItem {
+  id: string;
+  name: string;
+  contraband: boolean; // 是否属于"手机 / 小说"这类被老师视为违禁、人赃并获会出事的东西
+}
+
+// 课桌状态：稳定性越低越容易书山雪崩；其余字段服务于柜筒视线博弈
 export interface DeskState {
-  stability: number;  // 0-100
-  books: number;
+  stability: number;        // 0-100（书山雪崩）
+  books: number;            // 堆书数量（仅用于图标 / 雪崩）
+  coverBook: boolean;       // 是否用厚书（《牛津高阶词典》）堵住最外层 -> 后方视野隐蔽度 +80%
+  outerItem: OuterItem;     // 最外层暴露的违禁品（强行塞在最外面时，老师从背后一瞥就看到）
+  contents: DrawerItem[];   // 柜筒内部平铺叠放的物品（低头视角展示；盲摸 / 取出时从中取）
+  peekingItem: string | null; // 玩家低头正看着的物品 id（老师从背后一瞥可据此判定）
+  holding: string | null;   // 玩家手里的物品 id（取出 / 盲摸到后持有；被抓时据此判定）
+  drawerView: boolean;      // 第一人称低头视角是否打开
 }
 
 // 空间全局状态：当前位置 / 课桌 / 今日已用资源点（防 spam）
@@ -264,7 +287,7 @@ export interface EventOverlay {
   title: string;
   tag: string;                        // 场景锚点，如「早读 · 默读」「教室 · 课桌顶层」
   text: string;                       // 沉浸叙述文本
-  kind: 'action' | 'fantasy' | 'space';
+  kind: 'action' | 'fantasy' | 'space' | 'warn';
   pending?: SpaceEventSettlement;     // 仅 kind='space'：继续时结算
 }
 

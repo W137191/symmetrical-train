@@ -1292,3 +1292,79 @@ body {
 .evov__esc { font-size: 11px; color: var(--ink-soft); }
 .evov__btn { font-size: 13px; padding: 5px 18px; border-color: var(--pen-red); color: var(--pen-red); font-weight: 600; }
 .evov__btn:hover { background: rgba(192,57,43,0.08); }
+
+/* ===== 第一人称视角遮挡系统：柜筒视线博弈 ===== */
+.drawer {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: linear-gradient(180deg, #fbf8f0 0%, #f3eede 100%);
+  padding: 12px;
+  margin-bottom: 14px;
+}
+.drawer__title {
+  font-size: 15px; font-weight: 600; margin-bottom: 8px;
+  border-bottom: 1px dashed var(--border); padding-bottom: 6px;
+}
+/* 教师站位指示：三态配色 */
+.drawer__teacher {
+  display: flex; flex-direction: column; gap: 2px;
+  font-size: 12.5px; line-height: 1.5;
+  padding: 7px 10px; border-radius: 3px; margin-bottom: 10px;
+  border-left: 4px solid var(--ink-soft);
+  background: rgba(107,107,107,0.08);
+}
+.drawer__teacher-pos { font-weight: 700; }
+.drawer__teacher-hint { color: var(--ink-soft); font-size: 11.5px; }
+.drawer__teacher--PODIUM { border-left-color: var(--pen-red); background: rgba(192,57,43,0.08); }
+.drawer__teacher--BEHIND { border-left-color: #b8591f; background: rgba(184,89,31,0.12); }
+.drawer__teacher--BEHIND .drawer__teacher-pos { color: #b8591f; }
+.drawer__teacher--AWAY { border-left-color: var(--accent); background: rgba(74,107,124,0.10); }
+.drawer__teacher--AWAY .drawer__teacher-pos { color: var(--accent); }
+
+.drawer__actions { display: flex; gap: 8px; margin-bottom: 10px; }
+.drawer__btn {
+  font-family: inherit; font-size: 13px; padding: 7px 12px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--ink);
+  cursor: pointer; border-radius: 3px; transition: background 0.15s ease;
+}
+.drawer__btn:hover { background: #e6e0d2; }
+.drawer__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.drawer__btn--primary { background: var(--pen-red); border-color: var(--pen-red); color: #fff; font-weight: 600; }
+.drawer__btn--primary:hover { background: #a93226; }
+.drawer__btn--sm { padding: 5px 9px; font-size: 12px; }
+
+.drawer__cover, .drawer__outer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.drawer__cover-status { font-size: 11.5px; color: var(--ink-soft); }
+.drawer__outer-label { font-size: 12.5px; }
+.drawer__outer-btns { display: flex; gap: 6px; }
+
+.drawer__holding {
+  font-size: 12.5px; color: var(--ink-soft);
+  display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+}
+.drawer__holding-name { color: var(--pen-red); font-weight: 600; }
+
+/* 第一人称低头视角：柜筒内部平铺叠放 */
+.drawer__view {
+  border: 1px solid var(--accent); border-radius: 4px;
+  background: #2c2620; color: #f3ead6;
+  padding: 12px; margin-top: 4px;
+}
+.drawer__view-title { font-size: 13px; font-weight: 700; color: #f3ead6; letter-spacing: 1px; margin-bottom: 6px; }
+.drawer__view-desc { font-size: 12px; line-height: 1.7; color: #d9cfb8; margin: 0 0 10px; }
+.drawer__items { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }
+.drawer__item {
+  display: flex; align-items: center; justify-content: space-between;
+  background: rgba(243,234,214,0.06); border-left: 3px solid #6b5a3c;
+  padding: 6px 10px; border-radius: 2px;
+}
+.drawer__item--contraband { border-left-color: var(--pen-red); }
+.drawer__item-name { font-size: 12.5px; color: #f3ead6; }
+.drawer__item--contraband .drawer__item-name { color: #ff9b86; }
+.drawer__view .drawer__btn {
+  background: #3a322a; color: #f3ead6; border-color: #5a4d3c;
+}
+.drawer__view .drawer__btn:hover { background: #4a4034; }
+.drawer__btn--close { width: 100%; background: #3a322a; color: #f3ead6; border-color: #5a4d3c; font-weight: 600; }
+.drawer__btn--close:hover { background: #4a4034; }
+
