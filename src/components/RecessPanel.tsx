@@ -4,7 +4,6 @@ import {
   RECESS_ACTIONS, EYE_EXERCISE_ACTIONS, isRecessPoolNode, isEyeNode,
 } from '../data/recess';
 import { NODE_DURATION } from '../data/schedule';
-import { QtePanel } from './QtePanel';
 
 const CATEGORY_LABEL: Record<string, string> = { 急救: '生理急救', 社交: '社交情报', 卷王: '学习卷王' };
 const CATEGORY_ORDER = ['急救', '社交', '卷王'];
@@ -21,13 +20,11 @@ export function RecessPanel() {
   const timeLeft = useGameStore((s) => s.timeState.timeLeft);
   const recessLog = useGameStore((s) => s.recessLog);
   const recessToileted = useGameStore((s) => s.recessToileted);
-  const qte = useGameStore((s) => s.qte);
   const pendingEvent = useGameStore((s) => s.pendingEvent);
   const eventOverlay = useGameStore((s) => s.eventOverlay);
   const runRecess = useGameStore((s) => s.runRecess);
   const endRecess = useGameStore((s) => s.endRecess);
   const runEyeExercise = useGameStore((s) => s.runEyeExercise);
-  const resolveQte = useGameStore((s) => s.resolveQte);
   const nodeLabel = useGameStore((s) => s.timeState.label);
 
   const [selected, setSelected] = useState<string[]>([]);
@@ -81,9 +78,7 @@ export function RecessPanel() {
           <span className="recess__unit">分钟</span>
         </div>
 
-        {qte ? (
-          <QtePanel qte={qte} onResolve={resolveQte} />
-        ) : eyeMode ? (
+        {eyeMode ? (
           <div className="recess__eye">
             {EYE_EXERCISE_ACTIONS.map((o) => (
               <button key={o.id} className="recess__eye-btn" onClick={() => runEyeExercise(o.id)}>

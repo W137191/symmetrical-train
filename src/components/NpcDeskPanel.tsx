@@ -1,15 +1,26 @@
 import { useState } from 'react';
 import { useGameStore } from '../store/gameStore';
 import { SUBJECT_NAMES, bookWearOf, dustOf, WEAR_LABEL } from '../data/subjects';
+import { WORKBOOK_DAY } from '../data/schedule';
 import { BookIcon } from './BookIcon';
 import type { Npc } from '../store/types';
 
 // 课桌观察：把 NPC 的隐藏学业状态翻译成"只可推断、不可读数"的物理线索
 function bookInference(subject: string, hidden: number, lastStudied: number, day: number): { wear: ReturnType<typeof bookWearOf>; dusty: boolean; text: string } {
-  const dusty = dustOf(lastStudied, day);
-  const wear = bookWearOf(hidden, hidden);
+  // 开学头几周：大家手里的都是刚发的新书，不该出现"翻烂了 / 红笔批注密密麻麻"
+  const newTerm = day < WORKBOOK_DAY;
+  const dusty = !newTerm && dustOf(lastStudied, day);
+  const wear = bookWearOf(hidden, hidden, newTerm ? 0 : lastStudied);
   let text: string;
-  if (dusty) {
+  if (newTerm) {
+    if (hidden >= 68) {
+      text = `《${subject}》还是崭新的，但他已经翻到很后面的章节了。（推断：初中底子很硬）`;
+    } else if (hidden < 24) {
+      text = `《${subject}》崭新得连名字都没写。（推断：他${subject}完全没学）`;
+    } else {
+      text = `《${subject}》油墨味还没散，边角已经压出一点折痕。（推断：他${subject}在跟着走）`;
+    }
+  } else if (dusty) {
     text = `《${subject}》蒙着一层灰，书角都卷了。（推断：他${subject}已经生锈，最近完全没碰）`;
   } else if (hidden >= 68) {
     text = `《${subject}》快被翻烂了，红笔批注密密麻麻。（推断：他${subject}杀疯了）`;

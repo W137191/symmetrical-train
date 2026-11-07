@@ -1,6 +1,7 @@
 // 班委权力系统数据（数据驱动）：职务定义 / 权力微操 / 班级突发事件 / 任职邀请
 // 所有文案与数值集中在此，逻辑只消费
 import type { PendingEvent } from '../store/types';
+import { BOOK_DISTRIBUTION_DAY } from './schedule';
 
 // ===== 职务定义 =====
 export interface PositionDef {
@@ -80,7 +81,9 @@ export const DUTIES: DutyDef[] = [
 // ===== 系统参数 =====
 export const COMMITTEE = {
   INCIDENT_CHANCE: 0.12, // 任职期间，每推进一个节点触发班级突发事件的概率
-  ASSIGN_DAY: 2,        // 第几天发出任职邀请
+  // 军训期（前 5 天）还没正式编班、没有班主任提名，任职邀请必须等发书日正式开课之后才出现。
+  // 引用共享时间线常量，避免开学阶段调整后再次漂移。
+  ASSIGN_DAY: BOOK_DISTRIBUTION_DAY,
   TRUST_MIN: 0,
   TRUST_MAX: 100,
 };

@@ -16,6 +16,8 @@ export enum TimeNode {
   EVENING_EXERCISE = 'EVENING_EXERCISE', // 晚练（单科小测）
   EVENING_STUDY = 'EVENING_STUDY',   // 晚修
   LIGHTS_OUT = 'LIGHTS_OUT',         // 熄灯
+  MILITARY_TRAINING = 'MILITARY_TRAINING', // 军训（站军姿 / 走正步，无正课 / 作业 / 晚练）
+  DORM_CHAT = 'DORM_CHAT',           // 宿舍夜聊（军训社交爆发期，解锁情报 / 缔结死党）
   WEEKEND = 'WEEKEND',               // 周末放风
 }
 
@@ -74,8 +76,12 @@ export interface MeditationFragment {
   text: string;
 }
 
-// 对话意图：玩家与 NPC 交流时表达的取向（数据驱动，UI 以快捷标签呈现）
-export type DialogueIntent = 'care' | 'probe' | 'ask' | 'tease' | 'provoke' | 'neutral';
+// 对话意图：7 个快捷标签 + 自动识别兜底（数据驱动，UI 以快捷标签呈现）
+// invite / apologize 为「自由文字互动系统」新增：邀约、道歉。
+export type DialogueIntent =
+  | 'care' | 'tease' | 'ask' | 'invite' | 'apologize' | 'probe' | 'provoke' | 'neutral';
+
+export type DialogueTone = 'warm' | 'neutral' | 'cold' | 'mock' | 'ignore';
 
 // 动态对话记忆：NPC 对每一次交流的印象（玩家可见的"聊天记录"，绝不暴露 NPC 数值）
 export interface DialogueEntry {
@@ -84,7 +90,41 @@ export interface DialogueEntry {
   intent: DialogueIntent;           // 玩家当时的意图
   playerText: string;               // 玩家说了什么
   npcText: string;                  // NPC 回的什么
-  tone: 'warm' | 'neutral' | 'cold' | 'mock' | 'ignore'; // NPC 当时的态度
+  tone: DialogueTone;               // NPC 当时的态度
+  channel?: 'voice' | 'note';       // 说话 / 传纸条（上课拦截后走纸条）
+}
+
+// ===== 自由文字互动与意图解析（IntentEngine）=====
+// NPC 的三维隐藏关系：好感 / 信任 / 张力。数值绝不直接暴露给玩家，UI 只给主观氛围。
+// affection 的真相以 playerRelations 为准（兼容旧的好感系统），本结构额外承载 trust / tension。
+export interface NpcBond {
+  affection: number; // -100~100
+  trust: number;     // 0~100：肯不肯把作业、心事交给你
+  tension: number;   // 0~100：积怨 / 抵触，越高越容易呛声
+}
+
+export type FreeInputMode = 'social' | 'desk';
+export type FreeInputChannel = 'voice' | 'note' | 'desk' | 'system';
+
+// 常驻输入框的反馈流：一条输入 = 一条反馈，带独立 id，绝不重复渲染
+export interface FreeInputEntry {
+  id: string;
+  day: number;
+  node: string;
+  mode: FreeInputMode;
+  channel: FreeInputChannel;
+  intent: DialogueIntent;
+  playerText: string;
+  reply: string;
+  tone: DialogueTone;
+  hint?: string;      // 主观氛围 / 关系变化叙述（不露数值）
+}
+
+// 上课拦截后待传的纸条：QTE 成功后才真正送到 NPC 手上
+export interface PendingNote {
+  npcId: string;
+  text: string;
+  intent: DialogueIntent;
 }
 
 // ===== NPC 与信息网络（沙盒核心）=====
@@ -118,6 +158,36 @@ export interface Physiology {
   stomach: number;      // 胃健康 0-100
   burnout: number;      // 情绪耗竭 0-100（长期高压 / 睡眠不足累积）
   burnoutStage: number; // 已触发过的耗竭阶段：0=无 1=已预警 2=已请长假
+  hunger: number;       // 饱腹度 0-100（越低越饿；<20 时智力行动收益减半）
+  bladder: number;      // 尿意 0-100（越高越急；课间没去厕所又喝了水则上课专注减半）
+}
+
+// ===== 动作驱动时间引擎的编排态（数据层常量与纯函数见 src/data/timeEngine.ts）=====
+
+// 被强制打断的长行动：完成度停滞，下次再做要额外花时间「找回手感」。
+export interface InterruptedTask {
+  actionId: string;
+  label: string;
+  remainingMinutes: number;
+  resumePenalty: number;
+  reason: string;
+  day: number;
+  node: TimeNode;
+}
+
+// 托管遮罩：灰色蒙层 + 「⏩ 时间飞逝...」。
+export interface AutoSkipMask {
+  token: number;
+  node: TimeNode;
+  label: string;
+  text: string;
+}
+
+// 时间特效信号：挂钟快转 / 跳字 / 快进标记。
+export interface TimeFxState {
+  token: number;
+  fastForward: boolean;
+  label: string;
 }
 
 // 通用阻塞事件（选科 / 情绪暴击 / 胃病发作等）：出现时操作栏被其选项占据，玩家必须选择
@@ -165,6 +235,20 @@ export interface SubjectData {
   lastStudiedDay: number;   // 上次进行【学习】或【复习】的天数（0=开局前）
   decayRate: number;        // 答题模板维度衰减速率系数（知识维度另有 knowledgeDecay 慢速常量）
   knowledgeDecay: number;   // 知识点维度衰减速率系数
+  effort: number;           // 累计有效投入（上课 / 刷题 / 复习次数）：分班继承时折算高一学年成果，绝不清零
+}
+
+// ===== 学科熟练度的阶段演进（SubjectProgress）=====
+// 只在【高一新生开局】锁最低级；分班后按选科方向切换成长曲线，绝不把高一成果清零。
+export type ProgressStage = 'freshman' | 'core' | 'selected' | 'maintained';
+
+export interface SubjectProgress {
+  subject: string;
+  stage: ProgressStage;
+  label: string;            // 阶段中文标签（供 UI 直接取用）
+  gainMultiplier: number;   // 学习 / 复习增益倍率（选科加速、维持科目为 0）
+  decayMultiplier: number;  // 遗忘衰减倍率（维持科目放缓，只用于合格考）
+  note: string;             // 阶段说明（草稿纸语气，不显数值）
 }
 
 // ===== 空间与进度系统（教室/宿舍/小卖部地图与资源点）=====
@@ -266,13 +350,17 @@ export interface LogEntry {
 
 // 文字事件流条目：手动游玩时每个"消耗时间"的行为推一条带时间戳的沉浸叙述
 export interface ActionLogEntry {
+  id: string;          // 全局唯一 ID，供列表渲染做 key（由 store 的 addLog 分发器统一发号）
   day: number;
-  clock: string;       // 行为发生时刻 HH:MM（由时段起始时刻 + 已消耗分钟推算）
+  clock: string;       // 行为发生时刻 HH:MM（由时段起始时刻 + 累计已消耗分钟推算）
   timeLeft: number;    // 行为后该时段剩余分钟
   nodeLabel: string;   // 当前时段名（如 早读）
   kind: 'action' | 'fantasy' | 'warn' | 'system';
   text: string;        // 沉浸叙述文本
 }
+
+// 日志草稿：业务代码只提供内容，id 由分发器生成，避免各处手工拼 ID 或重复推入
+export type ActionLogDraft = Omit<ActionLogEntry, 'id'>;
 
 // ===== 浮层文字事件（交互与沉浸感）=====
 // 点击底部行为 / 空间资源点时弹出的叙述层。空间事件额外携带"延迟结算"数据：

@@ -14,8 +14,8 @@ export function LogPanel() {
         <p className="log__empty">还没有发生什么。点击下方按钮，把时间花出去。</p>
       ) : (
         <ul className="log__list">
-          {reversed.map((e: ActionLogEntry, i: number) => (
-            <li key={`${e.day}-${e.clock}-${i}`} className={`log__item log__item--${e.kind}`}>
+          {reversed.map((e: ActionLogEntry) => (
+            <li key={e.id} className={`log__item log__item--${e.kind}`}>
               <span className="log__clock">[{e.clock}]</span>
               <span className="log__text">{e.text}</span>
             </li>

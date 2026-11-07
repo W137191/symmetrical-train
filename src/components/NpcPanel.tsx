@@ -1,4 +1,5 @@
 import { useGameStore } from '../store/gameStore';
+import { FreeInput } from './FreeInput';
 
 // NPC 信息网络面板：名册（番号 / 小团体 / 压力）+ 玩家好感 + 自由文本对话入口 + 最近八卦流
 export function NpcPanel() {
@@ -57,6 +58,9 @@ export function NpcPanel() {
           <li className="npc__gossip-item" key={i}>{g}</li>
         ))}
       </ul>
+
+      {/* 社交页底部常驻自由文字输入框：意图标签 / 润色 / 发送，全走 Zustand IntentEngine */}
+      <FreeInput mode="social" />
     </section>
   );
 }

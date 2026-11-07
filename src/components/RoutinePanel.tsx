@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useGameStore } from '../store/gameStore';
+import { timeActions, useCanAutoSkip } from '../store/timeStore';
 import {
   WAKE_OPTIONS, NOON_OPTIONS, EVENING_OPTIONS, termLabel, GAME_OVER_DAY,
   type WakePlan, type NoonPlan, type EveningPlan,
 } from '../data/autopilot';
-import { TimeNode } from '../store/types';
 
 // 自动运行被强制中断时的提示文案（其余原因走通用提示）
 const PAUSE_TEXT: Record<string, string> = {
@@ -18,7 +18,7 @@ export function RoutinePanel() {
   const plan = useGameStore((s) => s.currentRoutinePlan);
   const day = useGameStore((s) => s.timeState.day);
   const weekday = useGameStore((s) => s.timeState.weekday);
-  const node = useGameStore((s) => s.timeState.node);
+  const label = useGameStore((s) => s.timeState.label);
   const grade = useGameStore((s) => s.playerProfile.grade);
   const logStream = useGameStore((s) => s.logStream);
   const paused = useGameStore((s) => s.paused);
@@ -28,19 +28,20 @@ export function RoutinePanel() {
   const pendingEvent = useGameStore((s) => s.pendingEvent);
   const qte = useGameStore((s) => s.qte);
 
+  const stageGate = useGameStore((s) => s.stageGate);
+  const stageSettlement = useGameStore((s) => s.stageSettlement);
+  const interruptEvent = useGameStore((s) => s.interruptEvent);
   const setRoutinePlan = useGameStore((s) => s.setRoutinePlan);
   const clearRoutinePlan = useGameStore((s) => s.clearRoutinePlan);
-  const startDay = useGameStore((s) => s.startDay);
-  const skipToEvening = useGameStore((s) => s.skipToEvening);
-  const skipToWeekend = useGameStore((s) => s.skipToWeekend);
   const generateMemoir = useGameStore((s) => s.generateMemoir);
+  const canAutoSkip = useCanAutoSkip();
 
   const [wake, setWake] = useState<WakePlan>('wake-0630');
   const [noon, setNoon] = useState<NoonPlan>('dorm');
   const [evening, setEvening] = useState<EveningPlan>('math');
 
-  const blocked = !!pendingEvent || !!qte || graduated;
-  const inEveningZone = node === TimeNode.EVENING_EXERCISE || node === TimeNode.EVENING_STUDY;
+  const blocked = !!pendingEvent || !!qte || graduated
+    || stageGate || !!stageSettlement || !!interruptEvent;
 
   // ===== 未设模板：表单 =====
   if (!plan) {
@@ -48,8 +49,9 @@ export function RoutinePanel() {
       <section className="routine">
         <div className="routine__title">时间托管 · 作息模板</div>
         <p className="routine__hint">
-          设定本周日常作息，之后普通上课日只需一键托管——系统自动按模板推进、结算体力精力，并生成日志流；
-          只有遇到突发 QTE 或晚练 / 晚修冲刺，才会交还给你手动操作。
+          设定本周作息模板后，可在底部操作栏对【无风险的时段】点「托管当前时段」：按 80% 结算基础收益，
+          时间快速流逝到阶段结束。时间不会自然流逝，也不会一键跳到下节课；遇到阶段边界会强制弹出结算面板，
+          遇到点名 / 查岗等重大事件会立刻暂停并弹 QTE。
         </p>
         <div className="routine__form">
           <label className="routine__field">
@@ -93,7 +95,7 @@ export function RoutinePanel() {
     <section className="routine">
       <div className="routine__title">时间托管 · 运行中</div>
       <div className="routine__progress">
-        学段进度 · {termLabel(grade)} · 第 {day} / {GAME_OVER_DAY} 天 · {WEEK_CN[weekday - 1]}
+        学段进度 · {termLabel(grade)} · 第 {day} / {GAME_OVER_DAY} 天 · 周{WEEK_CN[weekday - 1]} · 当前：{label}
       </div>
       <div className="routine__plan">
         <span className="routine__chip">早 {wakeLabel}</span>
@@ -101,16 +103,18 @@ export function RoutinePanel() {
         <span className="routine__chip">晚 {eveningLabel}</span>
       </div>
       <div className="routine__buttons">
-        <button className="btn btn--primary" onClick={startDay} disabled={blocked || inEveningZone}>
-          开始今天
-        </button>
-        <button className="btn" onClick={skipToEvening} disabled={blocked}>
-          跳到晚修结束
-        </button>
-        <button className="btn" onClick={skipToWeekend} disabled={blocked}>
-          快进到周末
+        <button
+          className="btn btn--primary"
+          onClick={() => timeActions.autoSkipPhase()}
+          disabled={blocked || !canAutoSkip}
+        >
+          ⏩ 托管当前时段
         </button>
         <button className="btn btn--ghost" onClick={clearRoutinePlan}>改模板</button>
+      </div>
+      <div className="routine__action-note">
+        已废除「开始今天 / 跳到晚修结束 / 快进到周末」等一键跳：时间只会因行动而流逝。
+        托管只对无风险时段开放，按 80% 结算基础收益；遇到点名 / 查岗会立刻暂停并强制弹 QTE。
       </div>
 
       {paused && (

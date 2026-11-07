@@ -1,6 +1,5 @@
 import { useGameStore } from '../store/gameStore';
 import { ACTIVITIES, ACTIVITY_CATEGORY_LABEL, isActivityAvailable, ActivityCategory } from '../data/activities';
-import { QtePanel } from './QtePanel';
 
 const CATEGORY_ORDER: ActivityCategory[] = ['official', 'underground', 'event'];
 
@@ -8,7 +7,6 @@ const CATEGORY_ORDER: ActivityCategory[] = ['official', 'underground', 'event'];
 // 时间轴联动：只有落在 allowedNodes 的时段才可点；其余置灰并显示"为什么不能去"的提示。
 export function ActivityCenter() {
   const runActivity = useGameStore((s) => s.runActivity);
-  const resolveQte = useGameStore((s) => s.resolveQte);
   const cohesion = useGameStore((s) => s.classEco.cohesion);
   const lastActivity = useGameStore((s) => s.lastActivity);
   const qte = useGameStore((s) => s.qte);
@@ -58,7 +56,6 @@ export function ActivityCenter() {
           刚刚：{lastActivity.name} — {lastActivity.resultText}
         </div>
       )}
-      {qte && <QtePanel qte={qte} onResolve={resolveQte} />}
     </section>
   );
 }

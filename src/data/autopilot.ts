@@ -1,8 +1,10 @@
 // 时间托管与快进系统数据层（数据驱动）：作息模板选项、节点->动作映射、毕业回忆录
 import { TimeNode } from '../store/types';
 
-// 三年终局日：当前引擎以 30 个上学日走完 高一上->高三 的学段弧线（详见 README 时间模型说明）
-export const GAME_OVER_DAY = 30;
+// 三年终局日：引擎以压缩校历走完 高一上->高三 的学段弧线（详见 README 时间模型说明）。
+// 延至 45 天，给"开学军训 5 天 + 发书日 + 第 3-4 周教辅 + 第 5-6 周单元卷"留出完整窗口，
+// 否则第三批发放（第 36 天）会在毕业之后，永远触发不到。
+export const GAME_OVER_DAY = 45;
 
 export type WakePlan = 'wake-0610' | 'wake-0630' | 'wake-0650';
 export type NoonPlan = 'dorm' | 'classroom' | 'mixed';
@@ -54,6 +56,10 @@ export function pickRoutineAction(node: TimeNode, plan: RoutinePlan): string {
       return 'test';                  // 晚练：做卷子（不走抄答案路线）
     case TimeNode.EVENING_STUDY:
       return plan.evening === 'slack' ? 'novel' : 'grind'; // 晚修：依模板重心
+    case TimeNode.MILITARY_TRAINING:
+      return 'drill-stand';           // 军训：站军姿（托管时也可能中暑，遇阻塞事件会停下交还手动）
+    case TimeNode.DORM_CHAT:
+      return 'dorm-gossip';           // 宿舍夜聊：听卧谈会八卦（社交爆发期）
     case TimeNode.LIGHTS_OUT:
       return 'meditate';              // 熄灯：睡前冥想
     case TimeNode.WEEKEND:

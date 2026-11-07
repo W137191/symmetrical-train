@@ -1,6 +1,8 @@
 // 作业处理与任务分配系统数据层（数据驱动）：晚修三节精力切片、作业生成、卡题 / 抄作业事件、批改结算
 import type { AssignmentTask, AssignmentEvent, SubjectData } from '../store/types';
 import { mostDecayedSubject } from './subjects';
+import { WORKBOOK_DAY, TESTPAPER_DAY, MILITARY_TRAINING_DAYS } from './schedule';
+import { SELF_BOUGHT_BOOKS } from './desk';
 
 // ===== 晚修三节精力切片（19:10 - 22:20，共 170 分钟可用）=====
 export const EVENING_TOTAL = 170;                 // 晚修可用总分钟
@@ -29,8 +31,18 @@ export const ASSIGN_COST: Record<string, number> = {
   rest: 10,   // 趴一会回神
 };
 
-// ===== 作业生成模板 =====
+// ===== 作业生成模板（按发放时间线解锁，绝不让《五三》在教辅下发前出现）=====
 interface TaskTemplate { subject: string; name: string; total: number; }
+// 发书日 ~ 教辅下发前：只有课本例题与基础作业本
+const FORCED_POOL_EARLY: TaskTemplate[] = [
+  { subject: '数学', name: '数学课本例题（写在作业本上）', total: 30 },
+  { subject: '物理', name: '物理课本课后习题', total: 25 },
+  { subject: '英语', name: '英语单词抄写', total: 20 },
+  { subject: '语文', name: '语文练字/默写', total: 15 },
+  { subject: '政治', name: '政治课本划重点', total: 15 },
+  { subject: '化学', name: '化学方程式抄记', total: 20 },
+];
+// 教辅下发后（第 3-4 周起）：出现《导学案》/ 配套练习册
 const FORCED_POOL: TaskTemplate[] = [
   { subject: '数学', name: '数学《导学案》', total: 30 },
   { subject: '物理', name: '物理配套练习册', total: 25 },
@@ -39,10 +51,13 @@ const FORCED_POOL: TaskTemplate[] = [
   { subject: '政治', name: '政治背诵提纲', total: 15 },
   { subject: '化学', name: '化学选择题专练', total: 20 },
 ];
-const SELF_POOL: TaskTemplate[] = [
-  { subject: '数学', name: '《五三》压轴', total: 35 },
-  { subject: '英语', name: '《必刷题》阅读', total: 25 },
-  { subject: '物理', name: '《必刷题》大题', total: 30 },
+// 自发任务：没买过教辅时只能整理笔记 / 抄单词。
+// 《五三》《必刷题》等品牌教辅是【学生自购】的，学校不发——因此对应任务由
+// SELF_BOUGHT_BOOKS 中"已购买"的条目动态生成，没买就绝不会冒出来（见 generateAssignments）。
+const SELF_POOL_EARLY: TaskTemplate[] = [
+  { subject: '数学', name: '整理课堂笔记', total: 35 },
+  { subject: '英语', name: '抄背单词表', total: 25 },
+  { subject: '物理', name: '重抄一遍课堂例题', total: 30 },
 ];
 
 // 硬核科目：做这些极易触发"卡题"事件
@@ -62,27 +77,44 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
-// 生成今日作业：3-4 条强制作业 +（现金够则）1 条自发任务 + 1 条复习任务
-// subjects 传入时，复习任务会指向当前最生锈的真实科目，让"复习"切实对抗遗忘
+// 生成今日作业：3-4 条强制作业 + 1 条自发任务 + 1 条复习任务
+// subjects：复习任务指向当前最生锈的真实科目；
+// ownedWorkbooks：已【自购】的教辅 id —— 只有买过的《五三》《必刷题》才会产生自发刷题任务。
 export function generateAssignments(
   day: number, cash: number, subjects?: Record<string, SubjectData>,
+  ownedWorkbooks: string[] = [],
 ): AssignmentTask[] {
-  const forced = shuffle(FORCED_POOL).slice(0, 3 + (Math.random() < 0.5 ? 1 : 0));
+  const workbooksIssued = day >= WORKBOOK_DAY;   // 第 3-4 周起学校才发统一征订资料
+  const testpapersIssued = day >= TESTPAPER_DAY; // 第 5-6 周起才有单元卷
+  const forced = shuffle(workbooksIssued ? FORCED_POOL : FORCED_POOL_EARLY)
+    .slice(0, 3 + (Math.random() < 0.5 ? 1 : 0));
   const tasks: AssignmentTask[] = forced.map((t, i) => ({
     id: `${day}_f${i}`, subject: t.subject, type: 'forced', name: t.name,
     total: t.total, done: 0, deadline: 'next-morning', status: 'pending',
   }));
-  if (cash >= 25 && Math.random() < 0.7) {
-    const s = pick(SELF_POOL);
+  // 自购教辅对应的刷题任务（数据驱动，不会凭空冒出没买过的书）。
+  // 注意：自购不受"学校统一征订日"(WORKBOOK_DAY)限制 —— 自己买的书，买回来当晚就能刷；
+  // 但军训期封闭在校、还没发书，任何品牌教辅都不该出现在作业池里。
+  const ownedTasks: TaskTemplate[] = day > MILITARY_TRAINING_DAYS
+    ? SELF_BOUGHT_BOOKS
+        .filter((b) => ownedWorkbooks.includes(b.id))
+        .map((b) => ({ subject: b.subject, name: b.taskName, total: b.workMinutes }))
+    : [];
+  // 买过教辅就一定要刷（书都买了）；否则只有零花钱宽裕时才随手整理笔记
+  if (ownedTasks.length > 0 || (cash >= 25 && Math.random() < 0.7)) {
+    const s = pick(ownedTasks.length > 0 ? ownedTasks : SELF_POOL_EARLY);
     tasks.push({
       id: `${day}_s0`, subject: s.subject, type: 'self', name: s.name,
-      total: s.total, done:0, deadline: 'none', status: 'pending',
+      total: s.total, done: 0, deadline: 'none', status: 'pending',
     });
   }
   const reviewSubject = (subjects && mostDecayedSubject(subjects)) || '复习';
+  const reviewName = testpapersIssued
+    ? `重做${reviewSubject}单元测试卷（对抗遗忘）`
+    : reviewSubject === '复习' ? '翻看旧课本（对抗遗忘）' : `翻看${reviewSubject}旧课本（对抗遗忘）`;
   tasks.push({
     id: `${day}_r0`, subject: reviewSubject, type: 'review',
-    name: reviewSubject === '复习' ? '翻看旧课本（对抗遗忘）' : `翻看${reviewSubject}旧课本（对抗遗忘）`,
+    name: reviewName,
     total: 15, done: 0, deadline: 'none', status: 'pending',
   });
   return tasks;

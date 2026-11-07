@@ -190,6 +190,39 @@ export function isClassNode(node: TimeNode): boolean {
   return CLASS_NODES.has(node);
 }
 
+// ===== 场景（时段）↔ 地点权限：严格隔离，禁止跨场景调用 =====
+// 每个 TimeNode（场景）只允许待在指定地点集合。宿舍 / 教室 / 小卖部等功能必须按当前
+// 所处场景开放——例如教室场景绝不允许打开宿舍床铺、宿舍夜聊等专属功能。
+export const NODE_LOCATIONS: Record<TimeNode, string[]> = {
+  [TimeNode.WAKE_UP]: ['dorm'],
+  [TimeNode.MORNING_READ]: ['classroom'],
+  [TimeNode.CLASS_MORNING]: ['classroom'],
+  [TimeNode.FLAG_CEREMONY]: ['classroom'],
+  [TimeNode.MORNING_RUN]: ['playground', 'hallway'],
+  [TimeNode.RECESS]: ['classroom'],
+  [TimeNode.EYE_EXERCISE]: ['classroom'],
+  [TimeNode.LUNCH]: ['canteen', 'store', 'hallway'],
+  [TimeNode.NOON_BREAK]: ['classroom', 'dorm', 'hallway'],
+  [TimeNode.CLASS_AFTERNOON]: ['classroom'],
+  [TimeNode.SUBJECT_STUDY]: ['classroom'],
+  [TimeNode.EVENING_EXERCISE]: ['playground', 'hallway', 'store'],
+  [TimeNode.EVENING_STUDY]: ['classroom'],
+  [TimeNode.MILITARY_TRAINING]: ['playground', 'classroom'],
+  [TimeNode.DORM_CHAT]: ['dorm'],
+  [TimeNode.LIGHTS_OUT]: ['dorm'],
+  [TimeNode.WEEKEND]: ['classroom', 'dorm', 'store', 'canteen', 'hallway', 'playground'],
+};
+
+// 当前场景允许停留的地点集合（UI 禁用非法导航 + store 层权限校验）
+export function allowedLocationsForNode(node: TimeNode): string[] {
+  return NODE_LOCATIONS[node] ?? ['classroom'];
+}
+
+// 进入场景时默认落点（地点集合中的主地点）
+export function primaryLocationForNode(node: TimeNode): string {
+  return (NODE_LOCATIONS[node] ?? ['classroom'])[0];
+}
+
 // 老师站位演化：上课时多在讲台 / 巡视到身后，非上课多在走廊外或办公室
 export function rollTeacherPosition(node: TimeNode): TeacherPosition {
   if (!CLASS_NODES.has(node)) return 'AWAY';
@@ -206,13 +239,14 @@ export function seenFromBehind(coverBook: boolean, outerItem: OuterItem): boolea
   return outerItem === 'phone' || outerItem === 'novel';
 }
 
-// 柜筒初始内容（数据驱动；小说 / 手机为违禁品）
+// 柜筒初始内容（发书之前）：只有从家里带来的私人物品。
+// 刻意不放《五三》/ 练习册 / 卷子 —— 教辅要到第 3-4 周、单元卷要到第 5-6 周才下发。
+// 小说 / 手机为违禁品；牛津词典是自带的厚书（柜筒视线博弈里可当掩体）。
 export const INITIAL_DRAWER_CONTENTS: DrawerItem[] = [
-  { id: 'wusan', name: '《五三》', contraband: false },
   { id: 'oxford', name: '《牛津高阶词典》', contraband: false },
+  { id: 'notebook', name: '空白笔记本', contraband: false },
   { id: 'novel', name: '一本没看完的小说', contraband: true },
   { id: 'phone', name: '手机', contraband: true },
-  { id: 'mathpaper', name: '数学卷子', contraband: false },
 ];
 
 // UI 展示标签（集中在此，组件不写死文案）

@@ -1,5 +1,5 @@
 import { useGameStore } from '../store/gameStore';
-import { LOCATIONS, TEACHER_POS_LABEL, TEACHER_POS_HINT, OUTER_ITEM_LABEL, seenFromBehind } from '../data/space';
+import { LOCATIONS, TEACHER_POS_LABEL, TEACHER_POS_HINT, OUTER_ITEM_LABEL, seenFromBehind, allowedLocationsForNode } from '../data/space';
 import type { ResourcePoint, OuterItem, TeacherPosition } from '../store/types';
 
 const TYPE_LABEL: Record<ResourcePoint['type'], string> = {
@@ -46,6 +46,11 @@ export function SpacePanel() {
   const setOuterItem = useGameStore((s) => s.setOuterItem);
   const discardHolding = useGameStore((s) => s.discardHolding);
   const locked = useGameStore((s) => !!s.qte || !!s.pendingEvent || !!s.eventOverlay || !!s.space.desk.drawerView);
+  const node = useGameStore((s) => s.timeState.node);
+
+  // 越权防护（UI 层）：当前时段允许所在的地点集合
+  const allowedLocIds = allowedLocationsForNode(node);
+  const inClassroom = space.currentLocationId === 'classroom';
 
   const currentLoc = LOCATIONS.find((l) => l.id === space.currentLocationId);
   const desk = space.desk;
@@ -85,8 +90,11 @@ export function SpacePanel() {
       </div>
 
       {/* ===== 你的课桌 · 柜筒：第一人称视角遮挡系统 ===== */}
-      <div className="drawer">
+      <div className={`drawer${inClassroom ? '' : ' drawer--locked'}`}>
         <div className="drawer__title">你的课桌 · 柜筒</div>
+        {!inClassroom && (
+          <div className="drawer__scene-hint">🔒 课桌与柜筒仅在教室可用，当前不在教室。</div>
+        )}
 
         {/* 教师站位：决定安全度，玩家据此判断要不要低头 */}
         <div className={`drawer__teacher drawer__teacher--${teacherPos}`}>
@@ -96,10 +104,10 @@ export function SpacePanel() {
 
         {!desk.drawerView && (
           <div className="drawer__actions">
-            <button className="drawer__btn drawer__btn--primary" disabled={locked} onClick={lookIntoDrawer}>
+            <button className="drawer__btn drawer__btn--primary" disabled={locked || !inClassroom} onClick={lookIntoDrawer}>
               低头看柜筒
             </button>
-            <button className="drawer__btn" disabled={locked} onClick={blindReach}>
+            <button className="drawer__btn" disabled={locked || !inClassroom} onClick={blindReach}>
               盲摸
             </button>
           </div>
@@ -107,7 +115,7 @@ export function SpacePanel() {
 
         {/* 掩体策略：厚书堵最外层 / 把违禁品塞最外面 */}
         <div className="drawer__cover">
-          <button className="drawer__btn drawer__btn--sm" disabled={locked} onClick={() => setCoverBook(!desk.coverBook)}>
+          <button className="drawer__btn drawer__btn--sm" disabled={locked || !inClassroom} onClick={() => setCoverBook(!desk.coverBook)}>
             {desk.coverBook ? '撤掉厚书遮挡' : '用《牛津》堵最外层'}
           </button>
           <span className="drawer__cover-status">{coverStatus(desk.coverBook, desk.outerItem)}</span>
@@ -115,10 +123,10 @@ export function SpacePanel() {
         <div className="drawer__outer">
           <span className="drawer__outer-label">最外层：{OUTER_ITEM_LABEL[desk.outerItem]}</span>
           <div className="drawer__outer-btns">
-            <button className="drawer__btn drawer__btn--sm" disabled={locked || desk.outerItem === 'novel'} onClick={() => setOuterItem('novel' as OuterItem)}>
+            <button className="drawer__btn drawer__btn--sm" disabled={locked || !inClassroom || desk.outerItem === 'novel'} onClick={() => setOuterItem('novel' as OuterItem)}>
               把小说塞最外面
             </button>
-            <button className="drawer__btn drawer__btn--sm" disabled={locked || desk.outerItem === 'none'} onClick={() => setOuterItem('none' as OuterItem)}>
+            <button className="drawer__btn drawer__btn--sm" disabled={locked || !inClassroom || desk.outerItem === 'none'} onClick={() => setOuterItem('none' as OuterItem)}>
               收起来
             </button>
           </div>
@@ -128,7 +136,7 @@ export function SpacePanel() {
         {holdingName && (
           <div className="drawer__holding">
             手里攥着：<span className="drawer__holding-name">{holdingName}</span>
-            <button className="drawer__btn drawer__btn--sm" disabled={locked} onClick={discardHolding}>
+            <button className="drawer__btn drawer__btn--sm" disabled={locked || !inClassroom} onClick={discardHolding}>
               放回柜筒
             </button>
           </div>
@@ -167,14 +175,17 @@ export function SpacePanel() {
       <div className="space__nav">
         {LOCATIONS.map((loc) => {
           const active = space.currentLocationId === loc.id;
+          const navLocked = locked || !allowedLocIds.includes(loc.id);
+          const whyLocked = !allowedLocIds.includes(loc.id) ? ' 此时段不可前往' : '';
           return (
             <button
               key={loc.id}
-              className={`space__nav-btn${active ? ' space__nav-btn--active' : ''}`}
+              className={`space__nav-btn${active ? ' space__nav-btn--active' : ''}${!allowedLocIds.includes(loc.id) ? ' space__nav-btn--blocked' : ''}`}
               onClick={() => navigateLocation(loc.id)}
-              disabled={locked}
+              disabled={navLocked}
+              title={navLocked ? `🔒${loc.name}${whyLocked}` : loc.name}
             >
-              {loc.name}
+              {loc.name}{!allowedLocIds.includes(loc.id) ? ' 🔒' : ''}
             </button>
           );
         })}
@@ -186,6 +197,9 @@ export function SpacePanel() {
           <div className="space__loc-name">{currentLoc.name}</div>
           <div className="space__loc-desc">{currentLoc.desc}</div>
           <div className="space__loc-hint">每次行动都会先弹出一段现场叙述；找到什么、撞见谁，都要看完才知道。</div>
+          {!allowedLocIds.includes(currentLoc.id) && (
+            <div className="space__loc-blocked">🔒 当前时段不在该场景，相关功能已锁定。</div>
+          )}
           <ul className="space__resources">
             {currentLoc.resources.map((res) => {
               const used = space.usedResourcesToday.includes(res.id);
@@ -201,10 +215,10 @@ export function SpacePanel() {
                   <div className="space__res-desc">{res.desc}</div>
                   <button
                     className="space__res-btn"
-                    disabled={locked || used}
+                    disabled={locked || used || !allowedLocIds.includes(currentLoc.id)}
                     onClick={() => useResource(res.id)}
                   >
-                    {used ? '已使用' : res.type === 'scavenge' ? '查找' : res.type === 'shop' ? '消费' : '使用'}
+                    {used ? '已使用' : !allowedLocIds.includes(currentLoc.id) ? '🔒 锁定' : res.type === 'scavenge' ? '查找' : res.type === 'shop' ? '消费' : '使用'}
                   </button>
                 </li>
               );

@@ -9,6 +9,15 @@ export interface ScheduleEntry {
 
 const e = (node: TimeNode, clock: string, label: string): ScheduleEntry => ({ node, clock, label });
 
+// 允许「自主学习」（学科页点 学习 / 复习）的时段：正课 / 自习 / 晚修 / 早读 / 午休 / 周末。
+// 军训、课间博弈、跑操、眼操、升旗、就餐、熄灯、宿舍夜聊等「非学习场景」一律禁止，
+// 否则玩家能在军训期点开学科页偷学、绕过站军姿（与「MILITARY_TRAINING 无正课/作业/晚练」的设计一致）。
+const SELF_STUDY_NODES = new Set<TimeNode>([
+  TimeNode.MORNING_READ, TimeNode.CLASS_MORNING, TimeNode.CLASS_AFTERNOON,
+  TimeNode.SUBJECT_STUDY, TimeNode.EVENING_STUDY, TimeNode.NOON_BREAK, TimeNode.WEEKEND,
+]);
+export const canSelfStudy = (node: TimeNode): boolean => SELF_STUDY_NODES.has(node);
+
 // 平日基础日程：随年级"温水煮青蛙"式收紧
 const SCHOOL: Record<Grade, ScheduleEntry[]> = {
   // 高一：07:20 早读，无暗规则；晚修 2 节，双休（国庆后转周六补课，详见校历时间线）
@@ -106,8 +115,47 @@ function injectActivities(base: ScheduleEntry[], weekday: number): ScheduleEntry
   return out;
 }
 
-// 取得某天（年级 + 班级类型 + 周几）的完整日程——动态膨胀的核心
-export function getDaySchedule(grade: Grade, classType: ClassType, weekday: number): ScheduleEntry[] {
+// ===== 开学阶段：军训期 + 发书日 + 分批次下发（真实开学时间线）=====
+// 废除"开学即上课"。开学前 5 天强制军训期：无正课、无作业、无晚练；第 6 天发书日（课代表推车砸教科书）。
+// 三批发放日集中在此，供桌子系统（desk.ts）与作业池（assignments.ts）共用，避免时间线漂移。
+export const MILITARY_TRAINING_DAYS = 5;
+export const BOOK_DISTRIBUTION_DAY = 6;  // 第一批：必修教科书 + 基础作业本（此时无练习册）
+export const WORKBOOK_DAY = 20;          // 第二批（第 3-4 周）：学校统一征订的配套导学案 / 同步练习
+export const TESTPAPER_DAY = 36;         // 第三批（第 5-6 周）：各科单元测试卷合集（分班后改发选科专攻卷）
+
+// ===== 年级与分班时间线（学科熟练度演进的两个里程碑）=====
+// 高一下开学：上完高一上一学期，任何科目都不该还是【一片空白】。
+// 高二开学（高一下末填好的选科志愿落地）：正式分班，继承高一成果并切换成长曲线、换发进阶教材。
+export const HIGH_ONE_SECOND_START_DAY = 13;
+export const TRACK_ASSIGN_DAY = 25;
+
+const e2 = (node: TimeNode, clock: string, label: string): ScheduleEntry => ({ node, clock, label });
+
+// 军训期日程：每天 起床 → 上午操练 → 午餐 → 午休 → 下午操练 → 宿舍夜聊 → 熄灯（无课堂 / 作业 / 晚练）
+function getMilitarySchedule(): ScheduleEntry[] {
+  return [
+    e2(TimeNode.WAKE_UP, '06:30', '起床 · 军训'),
+    e2(TimeNode.MILITARY_TRAINING, '07:00', '上午操练'),
+    e2(TimeNode.LUNCH, '11:30', '午餐'),
+    e2(TimeNode.NOON_BREAK, '12:30', '午休'),
+    e2(TimeNode.MILITARY_TRAINING, '14:30', '下午操练'),
+    e2(TimeNode.DORM_CHAT, '21:00', '宿舍夜聊'),
+    e2(TimeNode.LIGHTS_OUT, '22:30', '熄灯'),
+  ];
+}
+
+// 发书日日程：正常开学首日（课代表推车砸下厚重教科书），走高一上标准课表
+function getBookDistributionSchedule(weekday: number): ScheduleEntry[] {
+  return injectActivities(SCHOOL['高一上'], weekday);
+}
+
+// 取得某天（年级 + 班级类型 + 周几 + 绝对天）的完整日程——动态膨胀的核心
+// day：绝对游戏天（1=开学第 1 天）。传入后用于区分"军训期 / 发书日"，否则按年级课表。
+export function getDaySchedule(grade: Grade, classType: ClassType, weekday: number, day = 0): ScheduleEntry[] {
+  // 开学前 5 天：强制军训期（无正课 / 作业 / 晚练），每天 站军姿 + 走正步 + 宿舍夜聊
+  if (day >= 1 && day <= MILITARY_TRAINING_DAYS) return getMilitarySchedule();
+  // 第 6 天：发书日（课代表推车砸教科书），强制走开学首日课表（无视周末）
+  if (day === BOOK_DISTRIBUTION_DAY) return getBookDistributionSchedule(weekday);
   if (weekday === 7) return [WEEKEND_ENTRY];                 // 周日放风（不注入活动）
   let base: ScheduleEntry[];
   if (weekday === 6) {
@@ -137,6 +185,8 @@ export const NODE_DURATION: Record<TimeNode, number> = {
   [TimeNode.SUBJECT_STUDY]: 45,
   [TimeNode.EVENING_EXERCISE]: 40,
   [TimeNode.EVENING_STUDY]: 170, // 三节晚修合计，与作业池 EVENING_TOTAL 对齐
+  [TimeNode.MILITARY_TRAINING]: 180, // 单场操练（站军姿 / 走正步）时间预算
+  [TimeNode.DORM_CHAT]: 60,         // 宿舍夜聊
   [TimeNode.LIGHTS_OUT]: 20,
   [TimeNode.WEEKEND]: 120,
 };
@@ -152,10 +202,11 @@ export function addMinutes(hhmm: string, mins: number): string {
   return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
-// 年级随天数推进（简化校历：每 10 天升一级，驱动日程膨胀与分科触发）
+// 年级随天数推进（压缩校历，驱动日程膨胀与分科触发）。
+// 总天数延至 45 天后重新分段，保证"第 3-4 周发教辅 / 第 5-6 周发卷子"都在毕业之前真实发生。
 export function gradeFromDay(day: number): Grade {
-  if (day <= 10) return '高一上';
-  if (day <= 20) return '高一下';
-  if (day <= 30) return '高二';
+  if (day <= 12) return '高一上';
+  if (day <= 24) return '高一下';
+  if (day <= 36) return '高二';
   return '高三';
 }
