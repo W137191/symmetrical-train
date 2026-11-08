@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-11-07 · 新增：游戏内存档/读档（localStorage 持久化）
+> 用户要求实现"把一次游玩进度持久化到 localStorage，下次打开能继续"。
+
+- **新增 `src/store/saveLoad.ts`**：集中封装 `saveGame` / `loadGame` / `hasSave` / `readSaveMeta` / `clearSave` / `installAutoSave`。
+  - 项目只有两个真实 Zustand 实例（`useGameStore` 主状态、`useDeskStore` 桌子系统；`timeStore` 是同实例门面不另存）。存档分别序列化两 store 的**纯数据字段**（白名单 `GAME_DATA_KEYS` 54 项 + `DESK_DATA_KEYS` 5 项），所有动作函数一律剔除，避免覆盖 store 初始实现。
+  - 版本化：`SAVE_KEY='hss-save-v1'`、`SAVE_VERSION=1`；版本不符或解析失败 `loadGame` 返回 false，损坏档由调用方清除。
+  - 防软锁：存档时把纯运行时蒙层 `autoSkipMask` 与走神台词 `fantasyText` 置空——二者依赖 UI 计时器，重载后无计时器会卡死 / 显旧。
+  - 自动存档：`installAutoSave` 订阅两 store，`started===true` 时防抖 700ms 落盘，保证"下次打开能继续"；未开局（含问卷态/新游戏）不写档，避免把"未开始"状态存下导致续档跳过问卷。
+- **启动续档**：`App.tsx` 在 `useEffect` 中 `if (hasSave()) loadGame()`（损坏档 `clearSave()`），随后 `installAutoSave()`；`started` 恢复为真后问卷浮层不再出现，直接续到上次进度。
+- **状态栏控件**：`StatusBar.tsx` 新增「保存进度 / 新游戏」按钮 +「上次存档·第 N 天·周 X·自动存档开启」提示与保存闪信；「新游戏」二次确认后 `clearSave()` + `reset()`（同步 `resetDesk()`），回到问卷态。`.status-bar__save` 等样式入 `theme.css`。
+- **验证**：`tsc --noEmit`（0 报错）+ `vite build`（95 模块，CSS 73.43 kB / JS 339.60 kB）通过；node 脚本核对 `GAME_DATA_KEYS` 54 项全部命中 `GameState` 接口字段（无遗漏/无函数混入）；dev server HMR 已生效（curl 确认 served 源码含 `installAutoSave` / `loadGame`）。未提交。
+
 ## 2026-11-07 · 修复：军训可被「熬过」跳过 + 黑板虚假期末考倒计时 + 自由文字/托管/QTE 若干缺陷
 > 玩家实测反馈两处设计错误，并完成一轮代码审查的缺陷修正。
 

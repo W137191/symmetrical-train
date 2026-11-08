@@ -1963,6 +1963,18 @@ body {
   background: var(--accent); color: #fff; padding: 1px 8px; border-radius: 3px; font-size: 13px;
 }
 
+/* ===== 存档控件：保存 / 新游戏 / 上次存档提示 ===== */
+.status-bar__save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.status-bar__btn {
+  font-size: 12px; padding: 3px 10px; border-radius: 4px; cursor: pointer;
+  color: #2f2820; background: #e9e2d2; border: 1px solid #b9ad94;
+}
+.status-bar__btn:hover { background: #f2ecdd; }
+.status-bar__btn--danger { color: #7a2018; border-color: rgba(122,32,24,0.5); background: rgba(122,32,24,0.06); }
+.status-bar__btn--danger:hover { background: rgba(122,32,24,0.12); }
+.status-bar__saveinfo { font-size: 11px; color: #8a8170; }
+.status-bar__flash { font-size: 11px; color: #1f7a3a; font-weight: 600; }
+
 /* ===== 一、教室挂钟：拟物化表盘 ===== */
 .clock-unit { display: flex; align-items: center; gap: 14px; }
 .clock-face {

@@ -1,8 +1,11 @@
-import { useGameStore } from '../store/gameStore';
+import { useGameStore, weekdayLabel } from '../store/gameStore';
 import {
   MILITARY_TRAINING_DAYS, BOOK_DISTRIBUTION_DAY, WORKBOOK_DAY,
   HIGH_ONE_SECOND_START_DAY, TRACK_ASSIGN_DAY,
 } from '../data/schedule';
+import { saveGame, clearSave, readSaveMeta } from '../store/saveLoad';
+import type { SaveMeta } from '../store/saveLoad';
+import { useState } from 'react';
 import { burnoutLabel } from '../data/darkside';
 import { termLabel } from '../data/autopilot';
 import { subjectMasteryAvg, tierOf } from '../data/subjects';
@@ -40,6 +43,30 @@ export function StatusBar({ flow }: { flow: TimeFlow }) {
   const day = useGameStore((s) => s.timeState.day);
   const graduated = useGameStore((s) => s.graduated);
 
+  // 存档控件：手动保存 / 新游戏 / 展示上次存档（自动存档持续在后台进行）
+  const [saveFlash, setSaveFlash] = useState<string | null>(null);
+  const [saveMeta, setSaveMeta] = useState<SaveMeta | null>(() => readSaveMeta());
+
+  const handleSave = (): void => {
+    const ok = saveGame();
+    if (ok) {
+      const m = readSaveMeta();
+      setSaveMeta(m);
+      setSaveFlash(`已保存 · 第 ${m?.day ?? '-'} 天`);
+    } else {
+      setSaveFlash('尚未开局，无需保存');
+    }
+    window.setTimeout(() => setSaveFlash(null), 2000);
+  };
+
+  const handleNewGame = (): void => {
+    if (!window.confirm('确定要开始新游戏吗？当前进度存档将被清除，且无法恢复。')) return;
+    clearSave();
+    setSaveMeta(null);
+    setSaveFlash(null);
+    useGameStore.getState().reset();
+  };
+
   const subjAvg = subjectMasteryAvg(subjects);
   const subjRusty = Object.values(subjects).filter((s) => day - s.lastStudiedDay >= 7).length;
 
@@ -66,6 +93,16 @@ export function StatusBar({ flow }: { flow: TimeFlow }) {
             {phase && <span className="status-bar__phase">{phase}</span>}
           </div>
           <WeekCalendar />
+          <div className="status-bar__save">
+            <button className="status-bar__btn" onClick={handleSave} type="button">保存进度</button>
+            <button className="status-bar__btn status-bar__btn--danger" onClick={handleNewGame} type="button">新游戏</button>
+            <span className="status-bar__saveinfo">
+              {saveMeta
+                ? `上次存档 · 第 ${saveMeta.day} 天 · 周${weekdayLabel(saveMeta.weekday)} · 自动存档开启`
+                : '自动存档已开启（开局后持续保存）'}
+            </span>
+            {saveFlash && <span className="status-bar__flash">{saveFlash}</span>}
+          </div>
         </div>
       </div>
       <div className="status-bar__stats">
