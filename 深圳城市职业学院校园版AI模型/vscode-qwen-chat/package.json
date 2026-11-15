@@ -112,6 +112,36 @@
           "type": "boolean",
           "default": false,
           "description": "隐私模式：开启后不注入项目上下文与用户偏好，仅发送对话文本本身。"
+        },
+        "qwenCampus.autoSnapshot": {
+          "type": "boolean",
+          "default": true,
+          "description": "写入文件前自动保存快照，支持界面「撤销」与失败自动回滚。"
+        },
+        "qwenCampus.incrementalEdit": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否启用增量修改工具；关闭后只保留整文件覆盖写入。"
+        },
+        "qwenCampus.maxToolRounds": {
+          "type": "number",
+          "default": 8,
+          "description": "协作模式单次请求的最大工具循环轮数（1~20）。"
+        },
+        "qwenCampus.failureLimit": {
+          "type": "number",
+          "default": 2,
+          "description": "同一操作连续失败达到该次数即熔断停止，并请求用户确认。"
+        },
+        "qwenCampus.askWhenUnclear": {
+          "type": "boolean",
+          "default": true,
+          "description": "信息不足（如缺少目标文件）时主动追问，不猜测路径、不写入。"
+        },
+        "qwenCampus.verboseLog": {
+          "type": "boolean",
+          "default": false,
+          "description": "在输出通道记录工具异常的原始信息，便于排查。"
         }
       }
     }

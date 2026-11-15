@@ -405,6 +405,7 @@ function send() {
   $('sendBtn').style.display = 'none';
   $('stopBtn').style.display = 'block';
   $('input').focus();
+  showWorking(true, '正在连接模型…', 0, 0);
 
   // 判断是否编码智能体模式
   if ($('agent') && $('agent').checked) {
@@ -427,6 +428,8 @@ function sendStreaming(c) {
     thinking: thinking,
     maxTokens: parseInt($('maxTokens') ? $('maxTokens').value : 2048) || 2048,
     systemPrompt: effectivePrompt(),
+    confirmWrite: $('confirmWrite') ? $('confirmWrite').checked : false,
+    incremental: $('incremental') ? $('incremental').checked : true,
     agent: false
   });
   startStreamingUI();
@@ -445,6 +448,8 @@ function sendAgent(c) {
     thinking: thinking,
     maxTokens: parseInt($('maxTokens') ? $('maxTokens').value : 4096) || 4096,
     systemPrompt: effectivePrompt(),
+    confirmWrite: $('confirmWrite') ? $('confirmWrite').checked : false,
+    incremental: $('incremental') ? $('incremental').checked : true,
     agent: true
   });
   startStreamingUI();
@@ -664,6 +669,88 @@ function exportConversation() {
   a.click(); URL.revokeObjectURL(a.href);
 }
 
+/* ---- 协作模式 UI：任务态 / 加载 / 追问 / 确认 / 改动摘要 / 轻提示 ----
+ * 纯增量：只消费宿主新增的消息类型，不改变既有流式聊天的渲染链路。
+ * 颜色沿用 --qw-* 语义令牌与 VS Code 主题变量，明暗主题自动适配。 */
+function showWorking(on, text, step, total) {
+  const box = $('working'); if (!box) return;
+  box.hidden = !on;
+  if (!on) return;
+  if (text) $('workingText').textContent = text;
+  const bar = $('workingBar');
+  if (bar) bar.style.width = (total ? Math.max(6, Math.round(step / total * 100)) : 12) + '%';
+}
+function showTask(m) {
+  const bar = $('taskBar'); if (!bar) return;
+  if (m.state === 'running') {
+    bar.hidden = false;
+    if (m.goal) $('taskGoal').textContent = m.goal;
+    $('taskStep').textContent = '第 ' + (m.step || 0) + ' / ' + (m.total || 0) + ' 步';
+    bar.dataset.state = 'running';
+  } else if (m.state === 'error') {
+    $('taskStep').textContent = '已中断'; bar.dataset.state = 'error';
+  } else {
+    $('taskStep').textContent = '已完成'; bar.dataset.state = 'done';
+  }
+}
+function addCard(cls, html) {
+  const div = document.createElement('div');
+  div.className = cls; div.innerHTML = html;
+  messagesEl.appendChild(div); scrollDown();
+  return div;
+}
+function renderQuestion(text) {
+  return addCard('ask-card',
+    '<div class="ask-head">❓ 需要你补充信息</div>' +
+    '<div class="ask-body">' + escapeHtml(text || '请补充需求细节') + '</div>' +
+    '<div class="ask-hint">在下方输入框补充说明后发送即可；本轮不会改动任何文件。</div>');
+}
+function renderConfirm(m) {
+  const host = $('confirmHost'); if (!host) return;
+  host.innerHTML = '';
+  const card = document.createElement('div');
+  card.className = 'confirm-card';
+  card.innerHTML =
+    '<div class="cf-head">✋ ' + escapeHtml(m.title || '即将写入文件') + '</div>' +
+    '<div class="cf-body">' + escapeHtml(m.detail || '') + '</div>' +
+    '<div class="cf-actions">' +
+      '<button class="cf-btn primary" data-cf="ok">允许写入</button>' +
+      '<button class="cf-btn" data-cf="no">取消</button>' +
+    '</div>';
+  card.addEventListener('click', e => {
+    const b = e.target.closest('button[data-cf]'); if (!b) return;
+    const ok = b.dataset.cf === 'ok';
+    host.innerHTML = '';
+    vscode.postMessage({ type: 'confirmResult', ok });
+    addCard('toast info', escapeHtml(ok ? '已允许写入。' : '已取消，本次未改动文件。'));
+  });
+  host.appendChild(card); scrollDown();
+}
+function renderDiff(s) {
+  if (!s) return;
+  const delta = s.afterLines - s.beforeLines;
+  addCard('diff-card',
+    '<div class="df-head">📝 改动摘要 · ' + escapeHtml(s.path) + '</div>' +
+    '<div class="df-body"><span>' + s.beforeLines + ' 行 → ' + s.afterLines + ' 行</span>' +
+      '<span class="' + (delta < 0 ? 'df-minus' : 'df-plus') + '">' + (delta >= 0 ? '+' : '') + delta + ' 行</span>' +
+      '<span>' + s.afterChars + ' 字符 · 已回读校验</span></div>');
+}
+function showToast(text, level) {
+  const t = addCard('toast ' + (level || 'info'), escapeHtml(text || ''));
+  setTimeout(() => t.classList.add('fade'), 2600);
+  setTimeout(() => { if (t.parentNode) t.parentNode.removeChild(t); }, 3200);
+}
+function renderToolCard(m) {
+  const cls = m.status === 'error' ? 'err' : (m.status === 'skip' ? 'skip' : 'ok');
+  const icon = m.status === 'error' ? '❌' : (m.status === 'skip' ? '⏸' : '🔧');
+  const label = m.status === 'error' ? '工具失败：' + (m.kind || '执行失败')
+              : (m.status === 'skip' ? '已跳过：' : '工具：');
+  return addCard('tool ' + cls,
+    '<div class="t-head">' + icon + ' ' + escapeHtml(label) + ' ' + escapeHtml(m.name || '') +
+      (m.args && m.args.path ? '  ' + escapeHtml(m.args.path) : '') + '</div>' +
+    (m.result ? '<div class="t-body">' + escapeHtml(m.result) + '</div>' : ''));
+}
+
 /* ---- 接收 postMessage ---- */
 window.addEventListener('message', e => {
   const m = e.data;
@@ -671,6 +758,7 @@ window.addEventListener('message', e => {
     if (m.type === 'status') {
       const st = $('status'); st.textContent = m.ok ? '● 已连接' : '○ ' + (m.msg || '未连接');
       st.className = m.ok ? 'ok' : 'bad';
+      const tip = $('offlineTip'); if (tip) tip.hidden = !!m.ok;
     } else if (m.type === 'prompts') {
       // 宿主下发内置提示词：更新默认值并刷新面板（自定义内容仍以本地为准）
       promptState.defaults = {
@@ -681,9 +769,9 @@ window.addEventListener('message', e => {
     } else if (m.type === 'delta') {
       appendStream(m.kind, m.text);
     } else if (m.type === 'done') {
-      finishStream();
+      showWorking(false); finishStream();
     } else if (m.type === 'error') {
-      addStreamError(m.text);
+      showWorking(false); addStreamError(m.text);
     } else if (m.type === 'memory') {
       const el = $('memInfo');
       if (el) {
@@ -694,12 +782,19 @@ window.addEventListener('message', e => {
         el.textContent = txt;
       }
     } else if (m.type === 'tool') {
-      const div = document.createElement('div');
-      div.className = 'tool' + (m.status === 'error' ? ' err' : '');
-      div.innerHTML = '<div class="t-head">' + (m.status === 'error' ? '❌ 工具错误: ' : '🔧 工具: ') +
-        escapeHtml(m.name) + (m.args && m.args.path ? '  ' + escapeHtml(m.args.path) : '') + '</div>' +
-        (m.result ? '<div class="t-body">' + escapeHtml(m.result) + '</div>' : '');
-      messagesEl.appendChild(div); scrollDown();
+      renderToolCard(m);
+    } else if (m.type === 'task') {
+      showTask(m);
+    } else if (m.type === 'progress') {
+      showWorking(true, m.text, m.step, m.total);
+    } else if (m.type === 'question') {
+      showWorking(false); renderQuestion(m.text);
+    } else if (m.type === 'confirm') {
+      renderConfirm(m);
+    } else if (m.type === 'diff') {
+      renderDiff(m.summary);
+    } else if (m.type === 'toast') {
+      showToast(m.text, m.level);
     }
   } catch (err) {
     const st = $('status'); if (st) { st.textContent = '○ 前端异常'; st.className = 'bad'; }
@@ -715,6 +810,7 @@ $('input').addEventListener('keydown', e => {
 $('newSession').onclick = () => newSession(false);
 $('startProxy').onclick = () => vscode.postMessage({ type: 'startProxy' });
 $('clearMem').onclick = () => vscode.postMessage({ type: 'clearMemory', sessionId: state.activeId });
+$('undoBtn').onclick = () => vscode.postMessage({ type: 'undo' });
 
 /* ---- 增强提示词：开关 / 编辑 / 恢复默认 / 模式切换 ---- */
 $('enhance').onchange = () => {
