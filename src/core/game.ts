@@ -1,0 +1,138 @@
+import { LEVELS, LOCK_DELAY_MS, MAX_LOCK_RESETS, NEXT_COUNT, SOFT_DROP_INTERVAL_MS } from '../config';
+import type { ActivePiece, Game, GameState, PieceType } from './types';
+import { createBoard, collides, lockPiece } from './board';
+import { drawPiece } from './rng';
+import { canMoveDown, dropInterval } from './gravity';
+import { getMatrix, kickOffsets, spawnPiece } from './piece';
+import { resolveLines } from './lines';
+
+function refillQueue(state: GameState, rng: () => number): void {
+  while (state.queue.length < NEXT_COUNT) state.queue.push(drawPiece(state.bag, rng));
+}
+
+export function createGame(rng: () => number): Game {
+  const state: GameState = {
+    board: createBoard(),
+    active: null,
+    hold: null,
+    holdUsed: false,
+    queue: [],
+    bag: [],
+    cleared: 0,
+    level: 1,
+    quota: LEVELS[0].quota,
+    status: 'playing',
+  };
+  const game: Game = {
+    state, rng, dropTimer: 0, lockTimer: 0, lockResets: 0,
+    grounded: false, softDropping: false,
+  };
+  refillQueue(state, rng);
+  spawnNext(game);
+  return game;
+}
+
+export function spawnNext(game: Game): void {
+  const s = game.state;
+  const type: PieceType = s.queue.shift()!;
+  refillQueue(s, game.rng);
+  const piece = spawnPiece(type);
+  if (collides(s.board, getMatrix(piece), piece.x, piece.y)) {
+    s.active = null;
+    s.status = 'dead';
+    return;
+  }
+  s.active = piece;
+  game.dropTimer = 0;
+  game.lockTimer = 0;
+  game.lockResets = 0;
+  game.grounded = false;
+}
+
+function bumpLock(game: Game): void {
+  if (!game.grounded) return;
+  game.lockTimer = 0;
+  game.lockResets++;
+  if (game.lockResets > MAX_LOCK_RESETS) game.lockTimer = LOCK_DELAY_MS;
+}
+
+export function moveHorizontal(game: Game, dx: number): boolean {
+  const s = game.state;
+  if (s.status !== 'playing' || !s.active) return false;
+  const p = s.active;
+  if (collides(s.board, getMatrix(p), p.x + dx, p.y)) return false;
+  s.active = { ...p, x: p.x + dx };
+  bumpLock(game);
+  return true;
+}
+
+export function rotateActive(game: Game, dir: 1 | -1): boolean {
+  const s = game.state;
+  if (s.status !== 'playing' || !s.active) return false;
+  const p = s.active;
+  if (p.type === 'O') return false;
+  const from = p.rotation;
+  const to = ((from + (dir > 0 ? 1 : 3)) % 4) as 0 | 1 | 2 | 3;
+  const matrix = getMatrix({ ...p, rotation: to });
+  for (const [dx, dy] of kickOffsets(p.type, from, to)) {
+    const nx = p.x + dx, ny = p.y + dy;
+    if (!collides(s.board, matrix, nx, ny)) {
+      s.active = { ...p, rotation: to, x: nx, y: ny };
+      game.grounded = false;
+      bumpLock(game);
+      return true;
+    }
+  }
+  return false;
+}
+
+export function softDrop(game: Game): void {
+  const s = game.state;
+  if (s.status !== 'playing' || !s.active) return;
+  const p = s.active;
+  if (!canMoveDown(s.board, p)) return;
+  s.active = { ...p, y: p.y + 1 };
+  game.dropTimer = 0;
+}
+
+function lockActive(game: Game): void {
+  const s = game.state;
+  if (!s.active) return;
+  const topOut = lockPiece(s.board, s.active);
+  s.cleared += resolveLines(s.board);
+  s.active = null;
+  if (topOut) {
+    s.status = 'dead';
+    return;
+  }
+  spawnNext(game);
+}
+
+// 硬降：落底并立即锁定，之后不再接受二次移动。
+export function hardDrop(game: Game): void {
+  const s = game.state;
+  if (s.status !== 'playing' || !s.active) return;
+  const p = s.active;
+  let y = p.y;
+  while (!collides(s.board, getMatrix(p), p.x, y + 1)) y++;
+  s.active = { ...p, y } as ActivePiece;
+  lockActive(game);
+}
+
+export function tick(game: Game, dt: number): void {
+  const s = game.state;
+  if (s.status !== 'playing' || !s.active) return;
+  const interval = game.softDropping ? SOFT_DROP_INTERVAL_MS : dropInterval(s.level);
+  game.dropTimer += dt;
+  if (canMoveDown(s.board, s.active)) {
+    game.grounded = false;
+    if (game.dropTimer >= interval) {
+      game.dropTimer = 0;
+      s.active = { ...s.active, y: s.active.y + 1 };
+    }
+  } else {
+    game.grounded = true;
+    game.lockTimer += dt;
+    if (game.lockTimer >= LOCK_DELAY_MS) lockActive(game);
+  }
+}
