@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, hardDrop, moveHorizontal, rotateActive, spawnNext } from '../src/core/game';
+import { createGame, hardDrop, holdPiece, moveHorizontal, rotateActive, spawnNext } from '../src/core/game';
+import { collides } from '../src/core/board';
+import { getMatrix } from '../src/core/piece';
 import { mulberry32 } from '../src/core/rng';
 
 describe('硬降与锁定', () => {
@@ -32,5 +34,24 @@ describe('硬降与锁定', () => {
       const ok = rotateActive(game, 1);
       expect(ok).toBe(true);
     }
+  });
+
+  it('贴墙旋转通过 kick 表落位，不穿墙', () => {
+    const game = createGame(mulberry32(13));
+    // 强制为竖直 I 贴左墙，旋转后位置必须合法。
+    game.state.active = { type: 'I', rotation: 1, x: 0, y: 5 };
+    expect(rotateActive(game, -1)).toBe(true);
+    const p = game.state.active!;
+    expect(collides(game.state.board, getMatrix(p), p.x, p.y)).toBe(false);
+  });
+
+  it('暂停时拒绝所有操作', () => {
+    const game = createGame(mulberry32(17));
+    game.paused = true;
+    const x = game.state.active!.x;
+    expect(moveHorizontal(game, 1)).toBe(false);
+    expect(holdPiece(game)).toBe(false);
+    hardDrop(game);
+    expect(game.state.active!.x).toBe(x);
   });
 });

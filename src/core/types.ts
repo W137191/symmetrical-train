@@ -36,4 +36,5 @@ export interface Game {
   lockResets: number;
   grounded: boolean;
   softDropping: boolean;
+  paused: boolean;
 }

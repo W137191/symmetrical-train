@@ -25,7 +25,7 @@ export function createGame(rng: () => number): Game {
   };
   const game: Game = {
     state, rng, dropTimer: 0, lockTimer: 0, lockResets: 0,
-    grounded: false, softDropping: false,
+    grounded: false, softDropping: false, paused: false,
   };
   refillQueue(state, rng);
   spawnNext(game);
@@ -49,6 +49,34 @@ export function spawnNext(game: Game): void {
   game.grounded = false;
 }
 
+// Hold：每块限一次，锁定下一块时重置。
+// 首次存入当前块并取队列下一块；已有缓存则交换。
+export function holdPiece(game: Game): boolean {
+  const s = game.state;
+  if (game.paused || s.status !== 'playing' || !s.active || s.holdUsed) return false;
+  const cur = s.active.type;
+  if (s.hold === null) {
+    s.hold = cur;
+    spawnNext(game);
+  } else {
+    const swap = s.hold;
+    s.hold = cur;
+    const piece = spawnPiece(swap);
+    if (collides(s.board, getMatrix(piece), piece.x, piece.y)) {
+      s.active = null;
+      s.status = 'dead';
+      return false;
+    }
+    s.active = piece;
+    game.dropTimer = 0;
+    game.lockTimer = 0;
+    game.lockResets = 0;
+    game.grounded = false;
+  }
+  s.holdUsed = true;
+  return true;
+}
+
 function bumpLock(game: Game): void {
   if (!game.grounded) return;
   game.lockTimer = 0;
@@ -58,7 +86,7 @@ function bumpLock(game: Game): void {
 
 export function moveHorizontal(game: Game, dx: number): boolean {
   const s = game.state;
-  if (s.status !== 'playing' || !s.active) return false;
+  if (game.paused || s.status !== 'playing' || !s.active) return false;
   const p = s.active;
   if (collides(s.board, getMatrix(p), p.x + dx, p.y)) return false;
   s.active = { ...p, x: p.x + dx };
@@ -68,7 +96,7 @@ export function moveHorizontal(game: Game, dx: number): boolean {
 
 export function rotateActive(game: Game, dir: 1 | -1): boolean {
   const s = game.state;
-  if (s.status !== 'playing' || !s.active) return false;
+  if (game.paused || s.status !== 'playing' || !s.active) return false;
   const p = s.active;
   if (p.type === 'O') return false;
   const from = p.rotation;
@@ -88,7 +116,7 @@ export function rotateActive(game: Game, dir: 1 | -1): boolean {
 
 export function softDrop(game: Game): void {
   const s = game.state;
-  if (s.status !== 'playing' || !s.active) return;
+  if (game.paused || s.status !== 'playing' || !s.active) return;
   const p = s.active;
   if (!canMoveDown(s.board, p)) return;
   s.active = { ...p, y: p.y + 1 };
@@ -105,13 +133,14 @@ function lockActive(game: Game): void {
     s.status = 'dead';
     return;
   }
+  s.holdUsed = false;
   spawnNext(game);
 }
 
 // 硬降：落底并立即锁定，之后不再接受二次移动。
 export function hardDrop(game: Game): void {
   const s = game.state;
-  if (s.status !== 'playing' || !s.active) return;
+  if (game.paused || s.status !== 'playing' || !s.active) return;
   const p = s.active;
   let y = p.y;
   while (!collides(s.board, getMatrix(p), p.x, y + 1)) y++;
@@ -121,7 +150,7 @@ export function hardDrop(game: Game): void {
 
 export function tick(game: Game, dt: number): void {
   const s = game.state;
-  if (s.status !== 'playing' || !s.active) return;
+  if (game.paused || s.status !== 'playing' || !s.active) return;
   const interval = game.softDropping ? SOFT_DROP_INTERVAL_MS : dropInterval(s.level);
   game.dropTimer += dt;
   if (canMoveDown(s.board, s.active)) {

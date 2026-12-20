@@ -8,14 +8,48 @@ const W = COLS * CELL_PX;
 const H = ROWS * CELL_PX;
 
 export function setupCanvas(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+  return setupSizedCanvas(canvas, W, H);
+}
+
+// 小画布（Next / Hold 预览）用相同的 DPR 处理。
+export function setupSizedCanvas(canvas: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D {
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = W * dpr;
-  canvas.height = H * dpr;
-  canvas.style.width = `${W}px`;
-  canvas.style.height = `${H}px`;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
   const ctx = canvas.getContext('2d')!;
   ctx.scale(dpr, dpr);
   return ctx;
+}
+
+// 在预览区居中绘制一个方块，沿用主棋盘的填充 + 顶部亮边规则。
+export function drawPreviewPiece(ctx: CanvasRenderingContext2D, type: PieceType, width: number, height: number, cell: number): void {
+  const m = getMatrix({ type, rotation: 0, x: 0, y: 0 });
+  let minX = m.length, maxX = 0, minY = m.length, maxY = 0;
+  for (let r = 0; r < m.length; r++) {
+    for (let c = 0; c < m[r].length; c++) {
+      if (!m[r][c]) continue;
+      minX = Math.min(minX, c);
+      maxX = Math.max(maxX, c);
+      minY = Math.min(minY, r);
+      maxY = Math.max(maxY, r);
+    }
+  }
+  const ox = (width - (maxX - minX + 1) * cell) / 2;
+  const oy = (height - (maxY - minY + 1) * cell) / 2;
+  const color = PIECE_COLORS[type];
+  for (let r = 0; r < m.length; r++) {
+    for (let c = 0; c < m[r].length; c++) {
+      if (!m[r][c]) continue;
+      const px = ox + (c - minX) * cell;
+      const py = oy + (r - minY) * cell;
+      ctx.fillStyle = color.fill;
+      ctx.fillRect(px, py, cell, cell);
+      ctx.fillStyle = color.edge;
+      ctx.fillRect(px, py, cell, 3);
+    }
+  }
 }
 
 function drawCell(ctx: CanvasRenderingContext2D, x: number, y: number, type: PieceType): void {
