@@ -61,8 +61,8 @@
 | `src/config.ts` | 全部玩法数值常量 |
 | `src/core/` | 纯逻辑：类型、随机、棋盘、方块、下落、消行、DAS/ARR、状态机 |
 | `src/render/` | 渲染与配色，只读状态 |
-| `src/ui/` | HUD、结算界面 |
-| `src/content/` | 文书与殉职文案（P3） |
+| `src/ui/` | HUD、结算/殉职/结束界面 |
+| `src/content/` | 三班文书与殉职文案 |
 | `src/main.ts` | 入口、固定步长循环、输入绑定 |
 | `tests/` | vitest 验收测试 |
 

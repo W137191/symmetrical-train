@@ -21,6 +21,21 @@
     .cap { font-size: 11px; color: #888; margin-top: 10px; }
     .preview { border: 1px solid #1e1e1e; background: #141414; display: block; }
     .note { margin-top: 12px; font-size: 11px; color: #777; line-height: 1.7; }
+    .overlay {
+      position: fixed; inset: 0; display: none; z-index: 10;
+      align-items: center; justify-content: center; background: rgba(20,20,20,.94);
+    }
+    .overlay.show { display: flex; }
+    .sheet { width: 340px; max-width: 92vw; text-align: center; font-size: 13px; line-height: 1.9; }
+    .sheet h2 { font-size: 16px; font-weight: normal; margin: 0 0 4px; letter-spacing: .1em; }
+    .sheet .rule { border: 0; border-top: 1px solid #333; margin: 10px 0; }
+    .sheet .doc { text-align: left; font-size: 12px; color: #bbb; line-height: 1.9; }
+    .sheet button {
+      margin-top: 14px; padding: 8px 18px; cursor: pointer;
+      background: transparent; color: #ddd; border: 1px solid #555;
+      font-family: inherit; font-size: 12px; letter-spacing: .08em;
+    }
+    .sheet button:hover { border-color: #999; }
   </style>
 </head>
 <body>
@@ -49,6 +64,18 @@
       </div>
     </div>
   </div>
+
+  <div class="overlay" id="ui-overlay">
+    <div class="sheet">
+      <h2 id="ov-title"></h2>
+      <p id="ov-stats"></p>
+      <hr class="rule" />
+      <div class="doc" id="ov-doc"></div>
+      <hr class="rule" />
+      <button id="ov-action"></button>
+    </div>
+  </div>
+
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

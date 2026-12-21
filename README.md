@@ -5,8 +5,8 @@
 
 ## 当前状态
 
-**P0 已验收，P1 已完成待验收。** P0 实现基础棋盘、方块、下落、锁定与三项精确算法；P1 实现完整操作与预览。
-P2（三关循环）、P3（视觉与文案）尚未开始；未经验收不得进入下一阶段。
+**P0 / P1 已验收，P2 已完成待验收。** P0 实现三项精确算法；P1 实现完整操作与预览；P2 实现三关循环与结算。
+P3（划线动画与视觉细化）尚未开始；未经验收不得进入下一阶段。
 
 ## 快速开始
 
@@ -15,7 +15,7 @@ P2（三关循环）、P3（视觉与文案）尚未开始；未经验收不得�
 ```bash
 npm install
 npm run dev        # 开发服务器
-npm test           # 运行 P0 / P1 验收测试
+npm test           # 运行 P0 / P1 / P2 验收测试
 npm run build      # 类型检查 + 生产构建
 ```
 
@@ -40,10 +40,16 @@ npm run build      # 类型检查 + 生产构建
 - Next 预览 3 格、Hold 预览 1 格。
 - 备选键位：Z 逆转（Ctrl 备选）、C 暂存（Shift 备选）；Esc 暂停。
 
+### P2 已实现
+
+- 三关指标 10 / 18 / 30；达标进入结算，指标清零、棋盘重置、层级递增，不结转溢出行数。
+- 结算界面：班次、完成指标、文书正文、继续按钮；末班显示结束画面（不循环）。
+- 殉职：顶出进入 dead，显示殉职文案与重开按钮，回到第 1 班。
+- 文书与殉职文案集中在 `src/content/`，公文语气；自动化测试断言无真实国名/地名/年份/人名、无感叹号，第 3 班文书 ≤ 15 字。
+
 ### 后续阶段
 
-- **P2**：三关循环（指标 10 / 18 / 30）与结算界面。
-- **P3**：配色、划线动画、文书与殉职文案。
+- **P3**：划线动画与视觉细化。
 
 ## 配置说明
 
@@ -71,14 +77,18 @@ src/
 │   ├── gravity.ts         下落间隔、可下移判定、Ghost 落点
 │   ├── lines.ts           满行判定与消行
 │   ├── input.ts           DAS/ARR 状态机
-│   └── game.ts            状态机与操作
+│   └── game.ts            状态机、换关、重开
+├── content/
+│   ├── documents.ts       三班文书
+│   └── epitaphs.ts        殉职文案
 ├── render/
 │   ├── canvas.ts          主渲染与预览绘制
 │   └── palette.ts         配色
 ├── ui/
-│   └── hud.ts             指标、Next、Hold 面板
+│   ├── hud.ts             指标、Next、Hold 面板
+│   └── result.ts          结算、殉职、结束面板
 └── main.ts                入口、固定步长循环、输入绑定
-tests/                     vitest 验收测试（rng / lines / piece / game / input / hold）
+tests/                     vitest 验收测试（rng / lines / piece / game / input / hold / levels / content）
 scripts/run-tests.mjs      测试启动器（规避 Windows 系统临时目录权限问题）
 ```
 
@@ -91,9 +101,10 @@ scripts/run-tests.mjs      测试启动器（规避 Windows 系统临时目录�
 - [x] 顶出时进入 dead 状态
 - [x] Hold 每块限一次，锁定后重置（`tests/hold.test.ts`）
 - [x] DAS 170ms / ARR 50ms 时序（`tests/input.test.ts`）
-- [ ] 第 3 班文书字数 ≤ 15（P3）
-- [ ] 全文案无真实国名、年份、人名（P3）
-- [ ] 三关全部可通（P2）
+- [x] 第 3 班文书字数 ≤ 15（`tests/content.test.ts`）
+- [x] 全文案无真实国名、年份、人名、感叹号（`tests/content.test.ts`）
+- [x] 三关全部可通、末班不循环（`tests/levels.test.ts`）
+- [x] 顶出显示殉职文案并可重开（`tests/levels.test.ts`、`src/ui/result.ts`）
 
 ## 贡献与许可证
 

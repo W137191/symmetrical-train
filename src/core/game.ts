@@ -1,6 +1,6 @@
 import { LEVELS, LOCK_DELAY_MS, MAX_LOCK_RESETS, NEXT_COUNT, SOFT_DROP_INTERVAL_MS } from '../config';
 import type { ActivePiece, Game, GameState, PieceType } from './types';
-import { createBoard, collides, lockPiece } from './board';
+import { createBoard, clearBoard, collides, lockPiece } from './board';
 import { drawPiece } from './rng';
 import { canMoveDown, dropInterval } from './gravity';
 import { getMatrix, kickOffsets, spawnPiece } from './piece';
@@ -133,8 +133,53 @@ function lockActive(game: Game): void {
     s.status = 'dead';
     return;
   }
+  if (s.cleared >= s.quota) {
+    s.status = 'result';
+    return;
+  }
   s.holdUsed = false;
   spawnNext(game);
+}
+
+// 换关：指标清零、棋盘重置、层级递增。决议 1：不结转溢出行数。
+export function nextLevel(game: Game): boolean {
+  const s = game.state;
+  if (s.status !== 'result' || s.level >= LEVELS.length) return false;
+  s.cleared = 0;
+  s.level++;
+  s.quota = LEVELS[s.level - 1].quota;
+  clearBoard(s.board);
+  s.hold = null;
+  s.holdUsed = false;
+  s.status = 'playing';
+  game.paused = false;
+  game.dropTimer = 0;
+  game.lockTimer = 0;
+  spawnNext(game);
+  return true;
+}
+
+// 重开：回到第 1 班（殉职后或通关结束）。
+export function restartGame(game: Game): void {
+  const s = game.state;
+  s.cleared = 0;
+  s.level = 1;
+  s.quota = LEVELS[0].quota;
+  clearBoard(s.board);
+  s.hold = null;
+  s.holdUsed = false;
+  s.queue = [];
+  s.bag = [];
+  refillQueue(s, game.rng);
+  s.status = 'playing';
+  game.paused = false;
+  game.dropTimer = 0;
+  game.lockTimer = 0;
+  spawnNext(game);
+}
+
+export function isFinalLevel(state: GameState): boolean {
+  return state.level >= LEVELS.length;
 }
 
 // 硬降：落底并立即锁定，之后不再接受二次移动。

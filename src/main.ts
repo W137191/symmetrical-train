@@ -1,13 +1,15 @@
 import { FIXED_STEP_MS, MAX_ACCUMULATOR_MS } from './config';
-import { createGame, hardDrop, holdPiece, moveHorizontal, rotateActive, tick } from './core/game';
+import { createGame, hardDrop, holdPiece, isFinalLevel, moveHorizontal, nextLevel, restartGame, rotateActive, tick } from './core/game';
 import { createDasState, pressDas, releaseDas, stepDas } from './core/input';
 import { mulberry32 } from './core/rng';
 import { render, setupCanvas } from './render/canvas';
 import { bindHud, renderHud } from './ui/hud';
+import { bindResult, renderResult } from './ui/result';
 
 const canvas = document.getElementById('board') as HTMLCanvasElement;
 const ctx = setupCanvas(canvas);
 const hud = bindHud();
+const result = bindResult();
 const game = createGame(mulberry32(Date.now() >>> 0));
 const das = createDasState();
 
@@ -49,6 +51,15 @@ document.addEventListener('keyup', (e) => {
   else if (e.key === 'ArrowDown') game.softDropping = false;
 });
 
+let pendingAction: ReturnType<typeof renderResult> = null;
+
+result.action.addEventListener('click', () => {
+  if (pendingAction === 'continue') nextLevel(game);
+  else if (pendingAction === 'restart') restartGame(game);
+  das.dir = 0;
+  game.softDropping = false;
+});
+
 let last = performance.now();
 let accumulator = 0;
 
@@ -65,6 +76,7 @@ function frame(now: number): void {
   }
   render(ctx, game.state);
   renderHud(hud, game.state, game.paused);
+  pendingAction = renderResult(result, game.state, isFinalLevel(game.state));
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
