@@ -1,4 +1,4 @@
-import { LEVELS, NEXT_COUNT } from '../config';
+import { runtime } from '../runtime';
 import type { GameState } from '../core/types';
 import { drawPreviewPiece, setupSizedCanvas } from '../render/canvas';
 import { GRID_LINE } from '../render/palette';
@@ -7,8 +7,10 @@ interface HudElements {
   level: HTMLElement;
   cleared: HTMLElement;
   status: HTMLElement;
+  nextCanvas: HTMLCanvasElement;
   nextCtx: CanvasRenderingContext2D;
   holdCtx: CanvasRenderingContext2D;
+  drawnNext: number;
 }
 
 const PREVIEW_W = 120;
@@ -29,19 +31,27 @@ export function bindHud(): HudElements {
     level: document.getElementById('ui-level')!,
     cleared: document.getElementById('ui-cleared')!,
     status: document.getElementById('ui-status')!,
-    nextCtx: setupSizedCanvas(next, PREVIEW_W, SLOT_H * NEXT_COUNT),
+    nextCanvas: next,
+    nextCtx: setupSizedCanvas(next, PREVIEW_W, SLOT_H * runtime.rules.nextCount),
     holdCtx: setupSizedCanvas(hold, PREVIEW_W, SLOT_H),
+    drawnNext: runtime.rules.nextCount,
   };
 }
 
 export function renderHud(el: HudElements, state: GameState, paused: boolean): void {
-  el.level.textContent = `${state.level} / ${LEVELS.length}`;
+  el.level.textContent = `${state.level} / ${runtime.levels.length}`;
   el.cleared.textContent = `${state.cleared} / ${state.quota}`;
   el.status.textContent = paused ? '暂停' : STATUS_TEXT[state.status];
 
+  // 队列长度可能被 AI 改动，尺寸变化时才重建画布。
+  const count = runtime.rules.nextCount;
+  if (el.drawnNext !== count) {
+    el.nextCtx = setupSizedCanvas(el.nextCanvas, PREVIEW_W, SLOT_H * count);
+    el.drawnNext = count;
+  }
   const nctx = el.nextCtx;
-  nctx.clearRect(0, 0, PREVIEW_W, SLOT_H * NEXT_COUNT);
-  for (let i = 0; i < NEXT_COUNT; i++) {
+  nctx.clearRect(0, 0, PREVIEW_W, SLOT_H * count);
+  for (let i = 0; i < count; i++) {
     const type = state.queue[i];
     if (type) {
       nctx.save();
@@ -49,7 +59,7 @@ export function renderHud(el: HudElements, state: GameState, paused: boolean): v
       drawPreviewPiece(nctx, type, PREVIEW_W, SLOT_H, CELL);
       nctx.restore();
     }
-    if (i < NEXT_COUNT - 1) {
+    if (i < count - 1) {
       nctx.fillStyle = GRID_LINE;
       nctx.fillRect(0, (i + 1) * SLOT_H - 1, PREVIEW_W, 1);
     }

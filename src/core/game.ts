@@ -1,14 +1,15 @@
-import { LEVELS, LOCK_DELAY_MS, MAX_LOCK_RESETS, NEXT_COUNT, SOFT_DROP_INTERVAL_MS } from '../config';
+import { MAX_LOCK_RESETS } from '../config';
+import { runtime } from '../runtime';
 import { STRIKE_HOLD_MS, STRIKE_STAGGER_MS, STRIKE_SWEEP_MS } from '../render/palette';
 import type { ActivePiece, Game, GameState, PieceType } from './types';
-import { createBoard, clearBoard, collides, lockPiece } from './board';
+import { createBoard, clearBoard, collides, lockPiece, addGarbageRows } from './board';
 import { drawPiece } from './rng';
 import { canMoveDown, dropInterval } from './gravity';
 import { getMatrix, kickOffsets, spawnPiece } from './piece';
 import { findFullRows, resolveLines } from './lines';
 
 function refillQueue(state: GameState, rng: () => number): void {
-  while (state.queue.length < NEXT_COUNT) state.queue.push(drawPiece(state.bag, rng));
+  while (state.queue.length < runtime.rules.nextCount) state.queue.push(drawPiece(state.bag, rng));
 }
 
 export function createGame(rng: () => number): Game {
@@ -21,10 +22,11 @@ export function createGame(rng: () => number): Game {
     bag: [],
     cleared: 0,
     level: 1,
-    quota: LEVELS[0].quota,
+    quota: runtime.levels[0].quota,
     status: 'playing',
     clearingRows: [],
     clearTimer: 0,
+    combo: 0,
   };
   const game: Game = {
     state, rng, dropTimer: 0, lockTimer: 0, lockResets: 0,
@@ -84,7 +86,7 @@ function bumpLock(game: Game): void {
   if (!game.grounded) return;
   game.lockTimer = 0;
   game.lockResets++;
-  if (game.lockResets > MAX_LOCK_RESETS) game.lockTimer = LOCK_DELAY_MS;
+  if (game.lockResets > MAX_LOCK_RESETS) game.lockTimer = runtime.lockDelayMs;
 }
 
 export function moveHorizontal(game: Game, dx: number): boolean {
@@ -154,7 +156,14 @@ function lockActive(game: Game): void {
 // 动画结束后真正消行，再判断达标与生成下一块。
 function finishLock(game: Game): void {
   const s = game.state;
-  s.cleared += resolveLines(s.board);
+  const lines = resolveLines(s.board);
+  // 连击规则：连续消行时每次额外计入 combo-1 行指标，未消行则清零。
+  if (lines > 0) {
+    s.combo += 1;
+    s.cleared += lines + (runtime.rules.combo ? s.combo - 1 : 0);
+  } else {
+    s.combo = 0;
+  }
   s.clearingRows = [];
   s.clearTimer = 0;
   s.status = 'playing';
@@ -169,15 +178,18 @@ function finishLock(game: Game): void {
 // 换关：指标清零、棋盘重置、层级递增。决议 1：不结转溢出行数。
 export function nextLevel(game: Game): boolean {
   const s = game.state;
-  if (s.status !== 'result' || s.level >= LEVELS.length) return false;
+  if (s.status !== 'result' || s.level >= runtime.levels.length) return false;
   s.cleared = 0;
   s.level++;
-  s.quota = LEVELS[s.level - 1].quota;
+  s.quota = runtime.levels[s.level - 1].quota;
   clearBoard(s.board);
+  // 垃圾行规则：换关时从底部注入残留行，抬高起始堆积。
+  if (runtime.rules.garbage) addGarbageRows(s.board, s.level - 1);
   s.hold = null;
   s.holdUsed = false;
   s.clearingRows = [];
   s.clearTimer = 0;
+  s.combo = 0;
   s.status = 'playing';
   game.paused = false;
   game.dropTimer = 0;
@@ -191,10 +203,11 @@ export function restartGame(game: Game): void {
   const s = game.state;
   s.cleared = 0;
   s.level = 1;
-  s.quota = LEVELS[0].quota;
+  s.quota = runtime.levels[0].quota;
   clearBoard(s.board);
   s.hold = null;
   s.holdUsed = false;
+  s.combo = 0;
   s.queue = [];
   s.bag = [];
   refillQueue(s, game.rng);
@@ -208,7 +221,7 @@ export function restartGame(game: Game): void {
 }
 
 export function isFinalLevel(state: GameState): boolean {
-  return state.level >= LEVELS.length;
+  return state.level >= runtime.levels.length;
 }
 
 // 硬降：落底并立即锁定，之后不再接受二次移动。
@@ -231,7 +244,7 @@ export function tick(game: Game, dt: number): void {
     return;
   }
   if (s.status !== 'playing' || !s.active) return;
-  const interval = game.softDropping ? SOFT_DROP_INTERVAL_MS : dropInterval(s.level);
+  const interval = game.softDropping ? runtime.softDropIntervalMs : dropInterval(s.level);
   game.dropTimer += dt;
   if (canMoveDown(s.board, s.active)) {
     game.grounded = false;
@@ -242,6 +255,6 @@ export function tick(game: Game, dt: number): void {
   } else {
     game.grounded = true;
     game.lockTimer += dt;
-    if (game.lockTimer >= LOCK_DELAY_MS) lockActive(game);
+    if (game.lockTimer >= runtime.lockDelayMs) lockActive(game);
   }
 }

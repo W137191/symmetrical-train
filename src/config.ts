@@ -25,3 +25,13 @@ export const LEVELS = [
 ] as const;
 
 export const PIECE_TYPES = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'] as const;
+
+// AI 自主训练参数。
+export const AI_POPULATION = 12;      // 种群规模
+export const AI_GENERATIONS = 30;     // 训练代数
+export const AI_MAX_PIECES = 60;      // 每局最多放置方块数
+export const AI_ELITE_COUNT = 2;      // 精英保留数
+export const AI_MUTATION_RATE = 0.25; // 每维变异概率
+export const AI_MUTATION_SCALE = 0.35; // 变异标准差
+export const AI_TRAIN_INTERVAL_MS = 16; // 两代之间的调度间隔
+export const AI_WATCH_STEP_MS = 55;   // 观赏模式每步间隔

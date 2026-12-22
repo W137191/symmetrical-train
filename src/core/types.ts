@@ -27,6 +27,7 @@ export interface GameState {
   status: 'playing' | 'clearing' | 'result' | 'dead';
   clearingRows: number[]; // 正在划线消除的行索引，从上到下
   clearTimer: number; // 消除动画已进行时间（ms）
+  combo: number; // 连续消行次数，连击规则开启时用于指标加成
 }
 
 // 运行时计时器不属于 GameState，单独封装，保持状态结构可序列化。

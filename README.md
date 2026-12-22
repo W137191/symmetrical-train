@@ -5,7 +5,9 @@
 
 ## 当前状态
 
-**P0 / P1 / P2 已验收，P3 已完成待验收。** P0 实现三项精确算法；P1 实现完整操作与预览；P2 实现三关循环与结算；P3 实现消行划线动画。
+**P0 / P1 / P2 / P3 已验收。AI 实验室已实现。** 前四阶段构成完整游戏；AI 实验室提供自我训练、观赏模式与逐级放权（调数值 / 生成关卡 / 改规则 / 写代码）。
+
+> 新增内容是游戏之外的实验层：AI 用进化策略学习落点评估，训练过程可见；放权结果写入内存运行时配置，不改动源码文件，除非手动复制生成的代码。
 
 ## 快速开始
 
@@ -53,10 +55,34 @@ npm run build      # 类型检查 + 生产构建
 - 动画时长作为表现 token 集中在 `src/render/palette.ts`；状态字段 `clearingRows` / `clearTimer` 在 `GameState`。
 - `render/fx.ts` 提供纯函数 `strikeFraction` 与渲染函数，动画时序有独立测试。
 
+## AI 实验室
+
+游戏右侧面板提供 AI 实验区，分训练与放权两部分。
+
+### 自我训练
+
+- 进化策略：12 个个体、30 代，六维落点权重（消行 / 空洞 / 聚合高度 / 凹凸度 / 最大高度 / 井深）。
+- 每局用固定种子复现同一方块序列，保证不同权重公平比较；精英主义保留历史最优。
+- 训练曲线实时绘制最佳与平均适应度。实测同一设置下最佳消行从 26 行提升到 31 行。
+- 观赏模式：AI 接管当前方块，按规划的动作序列（旋转 / 平移 / 硬降）实时下棋，自动换关与重开。
+
+### 逐级放权（AI 修改游戏）
+
+| 层 | 按钮 | 作用 |
+| --- | --- | --- |
+| ① | 调数值 | 锁定延迟、软降间隔、三班指标与下落间隔随训练进度调整 |
+| ② | 生成关卡 | 依据最优权重派生三班难度曲线，指标递增、下落递减 |
+| ③ | 改规则 | 决定连击奖励、残留行、Next 预览长度的开关 |
+| ④ | 写代码 | 导出可覆盖 `config.ts` 的代码片段，可复制 |
+
+- 应用走内存配置对象（`src/runtime.ts`），不 eval、不改源码文件；「重置」可恢复默认。
+- 规则开关：连击奖励在连续消行时额外计入指标；残留行在换关时从底部注入带空洞的行。
+
 ## 配置说明
 
-玩法数值集中在 `src/config.ts`：棋盘尺寸、时序、DAS/ARR、Next 长度、三关指标与下落间隔、方块类型表。
+玩法数值集中在 `src/config.ts`：棋盘尺寸、时序、DAS/ARR、Next 长度、三关指标与下落间隔、方块类型表、AI 训练参数。
 表现 token 集中在 `src/render/palette.ts`：背景、网格线、七种方块配色、Ghost、划线红。
+运行时可变配置在 `src/runtime.ts`：核心逻辑从这里读取关卡表、时序与规则开关；默认值等于 config 常量，AI 放权时改的是这个对象。
 
 关卡表：
 
@@ -74,12 +100,20 @@ src/
 ├── core/                  纯逻辑，无 DOM 依赖
 │   ├── types.ts           类型定义
 │   ├── rng.ts             7-bag 随机与 mulberry32
-│   ├── board.ts           棋盘操作与碰撞
+│   ├── board.ts           棋盘操作、碰撞、残留行注入
 │   ├── piece.ts           方块定义、四态旋转、SRS kick 表
 │   ├── gravity.ts         下落间隔、可下移判定、Ghost 落点
 │   ├── lines.ts           满行判定与消行
 │   ├── input.ts           DAS/ARR 状态机
-│   └── game.ts            状态机、换关、重开
+│   └── game.ts            状态机、换关、重开、连击
+├── ai/                    AI 训练与放权，纯逻辑无 DOM
+│   ├── features.ts        棋盘特征与权重评分
+│   ├── agent.ts           落点枚举与动作规划
+│   ├── simulate.ts        固定种子快速对局
+│   ├── trainer.ts         进化策略（选择 / 交叉 / 变异）
+│   ├── lab.ts             训练调度与四层放权产出
+│   └── watch.ts           观赏模式的动作驱动
+├── runtime.ts             AI 可修改的运行时配置
 ├── content/
 │   ├── documents.ts       三班文书
 │   └── epitaphs.ts        殉职文案
@@ -89,9 +123,10 @@ src/
 │   └── palette.ts         配色与动画时长
 ├── ui/
 │   ├── hud.ts             指标、Next、Hold 面板
-│   └── result.ts          结算、殉职、结束面板
-└── main.ts                入口、固定步长循环、输入绑定
-tests/                     vitest 验收测试（rng / lines / piece / game / input / hold / levels / content / clearing）
+│   ├── result.ts          结算、殉职、结束面板
+│   └── lab.ts             AI 实验室面板与训练曲线
+└── main.ts                入口、固定步长循环、输入绑定、训练调度
+tests/                     vitest 验收测试（含 ai.test.ts 共 54 项）
 scripts/run-tests.mjs      测试启动器（规避 Windows 系统临时目录权限问题）
 ```
 
@@ -109,6 +144,8 @@ scripts/run-tests.mjs      测试启动器（规避 Windows 系统临时目录�
 - [x] 三关全部可通、末班不循环（`tests/levels.test.ts`）
 - [x] 顶出显示殉职文案并可重开（`tests/levels.test.ts`、`src/ui/result.ts`）
 - [x] 划线动画 120ms 扫过 / 60ms 停留 / 30ms 错开（`tests/clearing.test.ts`）
+- [x] AI 同种子同权重可复现、进化精英不被淘汰（`tests/ai.test.ts`）
+- [x] AI 通过真实游戏接口完成消行；三班难度曲线递增（`tests/ai.test.ts`）
 
 ## 贡献与许可证
 

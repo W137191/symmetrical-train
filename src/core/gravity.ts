@@ -1,12 +1,12 @@
-import { LEVELS } from '../config';
+import { runtime } from '../runtime';
 import type { ActivePiece, Board } from './types';
 import { collides } from './board';
 import { getMatrix } from './piece';
 
-// 关卡索引 1..3 → 下落间隔。越界时钳制到最后一关。
+// 关卡索引 1..N → 下落间隔。越界时钳制到最后一关。
 export function dropInterval(level: number): number {
-  const idx = Math.min(Math.max(level, 1), LEVELS.length) - 1;
-  return LEVELS[idx].dropMs;
+  const idx = Math.min(Math.max(level, 1), runtime.levels.length) - 1;
+  return runtime.levels[idx].dropMs;
 }
 
 export function canMoveDown(board: Board, piece: ActivePiece): boolean {

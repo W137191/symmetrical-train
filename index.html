@@ -36,6 +36,31 @@
       font-family: inherit; font-size: 12px; letter-spacing: .08em;
     }
     .sheet button:hover { border-color: #999; }
+
+    /* AI 实验室面板 */
+    .lab {
+      width: 300px; font-size: 12px; line-height: 1.7;
+      border-left: 1px solid #1e1e1e; padding-left: 20px;
+    }
+    .lab h1 { font-size: 15px; font-weight: normal; margin: 0 0 8px; letter-spacing: .1em; }
+    .lab .cap { font-size: 11px; color: #888; margin: 10px 0 4px; }
+    #ui-curve { display: block; background: #0f0f0f; border: 1px solid #1e1e1e; }
+    .lab-stats { display: flex; justify-content: space-between; font-size: 11px; color: #999; margin-top: 4px; }
+    .lab-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .lab button {
+      padding: 5px 9px; cursor: pointer; background: transparent;
+      color: #ccc; border: 1px solid #444; font-family: inherit; font-size: 11px;
+      letter-spacing: .05em;
+    }
+    .lab button:hover { border-color: #999; color: #fff; }
+    .lab button:disabled { opacity: .4; cursor: not-allowed; }
+    .lab button.on { border-color: #5fa8b0; color: #8fd4da; }
+    .lab pre {
+      margin: 6px 0 0; padding: 8px; max-height: 200px; overflow: auto;
+      background: #0f0f0f; border: 1px solid #1e1e1e; color: #9ab;
+      font-family: inherit; font-size: 10px; line-height: 1.6; white-space: pre-wrap;
+    }
+    .lab .hint { font-size: 10px; color: #666; margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -62,6 +87,37 @@
         C 暂存（Shift 备选）<br />
         ESC 暂停
       </div>
+    </div>
+
+    <div class="lab">
+      <h1>AI 实验室</h1>
+      <div class="cap">训练曲线 / 最佳与平均适应度</div>
+      <canvas id="ui-curve" width="300" height="90"></canvas>
+      <div class="lab-stats">
+        <span>代 <b id="lab-gen">0 / 30</b></span>
+        <span>最佳 <b id="lab-best">—</b></span>
+        <span>消行 <b id="lab-lines">—</b></span>
+      </div>
+      <div class="lab-btns">
+        <button id="lab-start">开始训练</button>
+        <button id="lab-pause" disabled>暂停</button>
+        <button id="lab-reset">重置</button>
+        <button id="lab-watch">观赏模式</button>
+      </div>
+
+      <div class="cap">逐级放权 / AI 修改游戏</div>
+      <div class="lab-btns">
+        <button id="lab-tune">① 调数值</button>
+        <button id="lab-levels">② 生成关卡</button>
+        <button id="lab-rules">③ 改规则</button>
+        <button id="lab-code">④ 写代码</button>
+      </div>
+      <pre id="lab-out">待操作。</pre>
+      <div class="lab-btns">
+        <button id="lab-apply" disabled>应用配置</button>
+        <button id="lab-copy" disabled>复制代码</button>
+      </div>
+      <div class="hint">应用走内存配置，不改动源码文件。④ 生成的代码可复制覆盖 config.ts。</div>
     </div>
   </div>
 

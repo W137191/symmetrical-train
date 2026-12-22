@@ -40,6 +40,16 @@ export function clearBoard(board: Board): void {
   for (const row of board.grid) row.fill(null);
 }
 
+// 从底部注入 count 行垃圾行，整体上移；每行留一个空洞，列由种子决定。
+export function addGarbageRows(board: Board, count: number, holeColumn = 0): void {
+  for (let i = 0; i < count; i++) {
+    const row: CellValue[] = Array<CellValue>(board.cols).fill('Z');
+    row[holeColumn % board.cols] = null;
+    board.grid.shift();
+    board.grid.push(row);
+  }
+}
+
 export function pieceCells(piece: ActivePiece): { x: number; y: number; type: PieceType }[] {
   const matrix = getMatrix(piece);
   const cells: { x: number; y: number; type: PieceType }[] = [];
