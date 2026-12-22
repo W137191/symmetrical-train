@@ -15,3 +15,9 @@ export const PIECE_COLORS: Record<PieceType, { fill: string; edge: string }> = {
 
 export const GHOST_COLOR = '#2a3a3c';
 export const STRIKE_RED = '#cc0000';
+
+// 消行划线动画时长（表现 token）。
+export const STRIKE_SWEEP_MS = 120; // 横线从左扫到右
+export const STRIKE_HOLD_MS = 60;   // 停留
+export const STRIKE_STAGGER_MS = 30; // 多行依次启动的间隔
+export const STRIKE_LINE_W = 2;

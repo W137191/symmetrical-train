@@ -3,6 +3,7 @@ import type { GameState, PieceType } from '../core/types';
 import { getMatrix } from '../core/piece';
 import { ghostY } from '../core/gravity';
 import { BG, GHOST_COLOR, GRID_LINE, PIECE_COLORS } from './palette';
+import { drawClearStrikes } from './fx';
 
 const W = COLS * CELL_PX;
 const H = ROWS * CELL_PX;
@@ -120,4 +121,6 @@ export function render(ctx: CanvasRenderingContext2D, state: GameState): void {
       }
     }
   }
+
+  drawClearStrikes(ctx, state);
 }

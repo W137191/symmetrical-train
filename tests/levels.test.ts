@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/config';
-import { createGame, hardDrop, isFinalLevel, nextLevel, restartGame } from '../src/core/game';
+import { clearingDuration, createGame, hardDrop, isFinalLevel, nextLevel, restartGame, tick } from '../src/core/game';
 import { mulberry32 } from '../src/core/rng';
 
 describe('三关循环', () => {
@@ -15,6 +15,9 @@ describe('三关循环', () => {
     // 强制当前块为 O，移动到缺口处硬降
     game.state.active = { type: 'O', rotation: 0, x: 4, y: 18 };
     hardDrop(game);
+    // P3：先进入消除动画，动画结束才结算。
+    expect(game.state.status).toBe('clearing');
+    tick(game, clearingDuration(game.state.clearingRows.length));
     expect(game.state.status).toBe('result');
   });
 

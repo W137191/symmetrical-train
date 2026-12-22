@@ -25,6 +25,8 @@ export interface GameState {
   level: number; // 1..3
   quota: number; // 本班指标
   status: 'playing' | 'clearing' | 'result' | 'dead';
+  clearingRows: number[]; // 正在划线消除的行索引，从上到下
+  clearTimer: number; // 消除动画已进行时间（ms）
 }
 
 // 运行时计时器不属于 GameState，单独封装，保持状态结构可序列化。

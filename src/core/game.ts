@@ -1,10 +1,11 @@
 import { LEVELS, LOCK_DELAY_MS, MAX_LOCK_RESETS, NEXT_COUNT, SOFT_DROP_INTERVAL_MS } from '../config';
+import { STRIKE_HOLD_MS, STRIKE_STAGGER_MS, STRIKE_SWEEP_MS } from '../render/palette';
 import type { ActivePiece, Game, GameState, PieceType } from './types';
 import { createBoard, clearBoard, collides, lockPiece } from './board';
 import { drawPiece } from './rng';
 import { canMoveDown, dropInterval } from './gravity';
 import { getMatrix, kickOffsets, spawnPiece } from './piece';
-import { resolveLines } from './lines';
+import { findFullRows, resolveLines } from './lines';
 
 function refillQueue(state: GameState, rng: () => number): void {
   while (state.queue.length < NEXT_COUNT) state.queue.push(drawPiece(state.bag, rng));
@@ -22,6 +23,8 @@ export function createGame(rng: () => number): Game {
     level: 1,
     quota: LEVELS[0].quota,
     status: 'playing',
+    clearingRows: [],
+    clearTimer: 0,
   };
   const game: Game = {
     state, rng, dropTimer: 0, lockTimer: 0, lockResets: 0,
@@ -123,16 +126,38 @@ export function softDrop(game: Game): void {
   game.dropTimer = 0;
 }
 
+// 消除动画总时长：最后一行延迟 + 扫过 + 停留。
+export function clearingDuration(rowCount: number): number {
+  if (rowCount <= 0) return 0;
+  return (rowCount - 1) * STRIKE_STAGGER_MS + STRIKE_SWEEP_MS + STRIKE_HOLD_MS;
+}
+
 function lockActive(game: Game): void {
   const s = game.state;
   if (!s.active) return;
   const topOut = lockPiece(s.board, s.active);
-  s.cleared += resolveLines(s.board);
   s.active = null;
   if (topOut) {
     s.status = 'dead';
     return;
   }
+  const full = findFullRows(s.board);
+  if (full.length > 0) {
+    s.clearingRows = full;
+    s.clearTimer = 0;
+    s.status = 'clearing';
+    return;
+  }
+  finishLock(game);
+}
+
+// 动画结束后真正消行，再判断达标与生成下一块。
+function finishLock(game: Game): void {
+  const s = game.state;
+  s.cleared += resolveLines(s.board);
+  s.clearingRows = [];
+  s.clearTimer = 0;
+  s.status = 'playing';
   if (s.cleared >= s.quota) {
     s.status = 'result';
     return;
@@ -151,6 +176,8 @@ export function nextLevel(game: Game): boolean {
   clearBoard(s.board);
   s.hold = null;
   s.holdUsed = false;
+  s.clearingRows = [];
+  s.clearTimer = 0;
   s.status = 'playing';
   game.paused = false;
   game.dropTimer = 0;
@@ -171,6 +198,8 @@ export function restartGame(game: Game): void {
   s.queue = [];
   s.bag = [];
   refillQueue(s, game.rng);
+  s.clearingRows = [];
+  s.clearTimer = 0;
   s.status = 'playing';
   game.paused = false;
   game.dropTimer = 0;
@@ -195,7 +224,13 @@ export function hardDrop(game: Game): void {
 
 export function tick(game: Game, dt: number): void {
   const s = game.state;
-  if (game.paused || s.status !== 'playing' || !s.active) return;
+  if (game.paused) return;
+  if (s.status === 'clearing') {
+    s.clearTimer += dt;
+    if (s.clearTimer >= clearingDuration(s.clearingRows.length)) finishLock(game);
+    return;
+  }
+  if (s.status !== 'playing' || !s.active) return;
   const interval = game.softDropping ? SOFT_DROP_INTERVAL_MS : dropInterval(s.level);
   game.dropTimer += dt;
   if (canMoveDown(s.board, s.active)) {

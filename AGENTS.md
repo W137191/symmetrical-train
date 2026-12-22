@@ -44,7 +44,7 @@
 5. 固定时间步长 16.67ms（60Hz）+ accumulator 上限。
 6. 玩法数值进 config.ts，配色/动画时长进 palette.ts。
 7. 测试框架 vitest。
-8. 清行动画状态字段推迟到 P3 再加，届时接受重构 core 状态。
+8. 清行动画状态字段已在 P3 加入（clearingRows / clearTimer），core 状态已重构为两阶段。
 9. SRS：P0 写纯函数（四态 + 双 kick 表），P1 接输入。
 10. 殉职后：显示文案 + 统计 + 重开按钮。
 11. Z/C 为主按键，Ctrl/Shift 保留作备选并标注。
@@ -60,7 +60,7 @@
 | --- | --- |
 | `src/config.ts` | 全部玩法数值常量 |
 | `src/core/` | 纯逻辑：类型、随机、棋盘、方块、下落、消行、DAS/ARR、状态机 |
-| `src/render/` | 渲染与配色，只读状态 |
+| `src/render/` | 渲染、配色、消行划线动画，只读状态 |
 | `src/ui/` | HUD、结算/殉职/结束界面 |
 | `src/content/` | 三班文书与殉职文案 |
 | `src/main.ts` | 入口、固定步长循环、输入绑定 |
@@ -70,6 +70,8 @@
 
 - 不修改 SRS kick 表与 7-bag 算法，除非用户明确要求。
 - `resolveLines` 必须重新扫描全盘，不允许只处理一次。
+- 消行两阶段：锁定检测满行进 `clearing`，动画结束才调用 `resolveLines`；不要在锁定时直接消行。
+- 动画时长是表现 token，放 `render/palette.ts`；core 通过 import 使用，不硬编码。
 - 硬降后立即锁定，不得二次移动。
 - 顶出必须进入 `dead` 状态。
 - 文案禁止出现隐喻解释与真实历史影射。

@@ -5,8 +5,7 @@
 
 ## 当前状态
 
-**P0 / P1 已验收，P2 已完成待验收。** P0 实现三项精确算法；P1 实现完整操作与预览；P2 实现三关循环与结算。
-P3（划线动画与视觉细化）尚未开始；未经验收不得进入下一阶段。
+**P0 / P1 / P2 已验收，P3 已完成待验收。** P0 实现三项精确算法；P1 实现完整操作与预览；P2 实现三关循环与结算；P3 实现消行划线动画。
 
 ## 快速开始
 
@@ -15,7 +14,7 @@ P3（划线动画与视觉细化）尚未开始；未经验收不得进入下一
 ```bash
 npm install
 npm run dev        # 开发服务器
-npm test           # 运行 P0 / P1 / P2 验收测试
+npm test           # 运行 P0 / P1 / P2 / P3 验收测试
 npm run build      # 类型检查 + 生产构建
 ```
 
@@ -47,9 +46,12 @@ npm run build      # 类型检查 + 生产构建
 - 殉职：顶出进入 dead，显示殉职文案与重开按钮，回到第 1 班。
 - 文书与殉职文案集中在 `src/content/`，公文语气；自动化测试断言无真实国名/地名/年份/人名、无感叹号，第 3 班文书 ≤ 15 字。
 
-### 后续阶段
+### P3 已实现
 
-- **P3**：划线动画与视觉细化。
+- 消行改为两阶段：锁定检测满行 → 进入 `clearing` 状态播划线动画 → 动画结束真正消行并结算。
+- 红色 2px 横线从左扫到右 120ms，停留 60ms，无粒子无残影；多行从上到下依次启动，每行延迟 30ms。
+- 动画时长作为表现 token 集中在 `src/render/palette.ts`；状态字段 `clearingRows` / `clearTimer` 在 `GameState`。
+- `render/fx.ts` 提供纯函数 `strikeFraction` 与渲染函数，动画时序有独立测试。
 
 ## 配置说明
 
@@ -83,12 +85,13 @@ src/
 │   └── epitaphs.ts        殉职文案
 ├── render/
 │   ├── canvas.ts          主渲染与预览绘制
-│   └── palette.ts         配色
+│   ├── fx.ts              消行划线动画
+│   └── palette.ts         配色与动画时长
 ├── ui/
 │   ├── hud.ts             指标、Next、Hold 面板
 │   └── result.ts          结算、殉职、结束面板
 └── main.ts                入口、固定步长循环、输入绑定
-tests/                     vitest 验收测试（rng / lines / piece / game / input / hold / levels / content）
+tests/                     vitest 验收测试（rng / lines / piece / game / input / hold / levels / content / clearing）
 scripts/run-tests.mjs      测试启动器（规避 Windows 系统临时目录权限问题）
 ```
 
@@ -105,6 +108,7 @@ scripts/run-tests.mjs      测试启动器（规避 Windows 系统临时目录�
 - [x] 全文案无真实国名、年份、人名、感叹号（`tests/content.test.ts`）
 - [x] 三关全部可通、末班不循环（`tests/levels.test.ts`）
 - [x] 顶出显示殉职文案并可重开（`tests/levels.test.ts`、`src/ui/result.ts`）
+- [x] 划线动画 120ms 扫过 / 60ms 停留 / 30ms 错开（`tests/clearing.test.ts`）
 
 ## 贡献与许可证
 
