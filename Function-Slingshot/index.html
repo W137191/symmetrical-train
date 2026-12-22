@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef3ef">
+  <title>Function Slingshot · 函数弹弓</title>
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+          <rect x="1" y="1" width="38" height="38" rx="11" fill="#315e4d"/>
+          <path d="M9 30 C16 8 25 8 32 28" fill="none" stroke="#f3c95d" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="9" cy="30" r="3.4" fill="#e87859"/>
+          <circle cx="32" cy="28" r="3.4" fill="#fff8e8"/>
+        </svg>
+        <div>
+          <strong>Function Slingshot</strong>
+          <span>函数弹弓 · MVP v0.1</span>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat"><span>得分</span><b id="score">0000</b></div>
+        <div class="stat"><span>剩余猪</span><b id="pigs-left">0 / 0</b></div>
+      </div>
+      <button class="ghost" id="btn-sound" type="button">♪ 音效关</button>
+    </header>
+
+    <section class="level-bar">
+      <div class="level-text">
+        <h1 id="level-name">—</h1>
+        <p id="level-brief">—</p>
+      </div>
+      <div class="level-actions">
+        <button class="ghost" id="btn-prev" type="button">上一关</button>
+        <button class="ghost" id="btn-next" type="button">下一关</button>
+        <button class="ghost" id="btn-reset" type="button">↻ 重开本关</button>
+      </div>
+    </section>
+
+    <div class="layout">
+      <section class="stage-wrap">
+        <canvas id="game" aria-label="函数弹弓游戏区域"></canvas>
+        <div class="stage-tip" id="phase-tip">—</div>
+      </section>
+
+      <aside class="panel">
+        <section class="card">
+          <div class="card-head">
+            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="M2 15 C6 3 12 3 18 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <h2>函数卡</h2>
+          </div>
+          <div class="formula" id="card-formula">Δy = 0 · x²</div>
+          <p class="note">小鸟的抛物线叠加一个额外高度 Δy = a · x²，x 按每 400 px 计 1 个单位。重力固定为 980 px/s²，不可修改。</p>
+
+          <div class="slider-row">
+            <label for="slider-a">参数 <b>a</b><span class="val" id="a-value">0</span></label>
+            <input id="slider-a" type="range" min="-120" max="120" step="5" value="0">
+            <div class="scale"><span>-120 下压</span><span>0</span><span>+120 抬升</span></div>
+          </div>
+
+          <div class="slider-row" id="t-row">
+            <label for="slider-t">蓝鸟分裂时间 <b>t</b><span class="val" id="t-value">0.8 s</span></label>
+            <input id="slider-t" type="range" min="0.2" max="1.6" step="0.1" value="0.8">
+            <div class="scale"><span>0.2 s</span><span>飞行中点击可提前分裂</span><span>1.6 s</span></div>
+          </div>
+
+          <div class="tune">
+            <span>调参次数</span>
+            <b><span id="tune-count">0</span> / <span id="tune-limit">0</span></b>
+          </div>
+          <p class="note">每完成一次滑块调整计 1 次；用完后本关参数锁定。发射后不能调参、不能暂停。</p>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="8" r="2" fill="currentColor"/></svg>
+            <h2>小鸟队列</h2>
+          </div>
+          <div class="bird-queue" id="bird-queue"></div>
+          <p class="hint" id="level-hint">—</p>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><rect x="2" y="8" width="7" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="2"/><rect x="11" y="3" width="7" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            <h2>图例</h2>
+          </div>
+          <div class="legend">
+            <span><i class="sw wood"></i>木</span>
+            <span><i class="sw stone"></i>石</span>
+            <span><i class="sw glass"></i>玻璃</span>
+            <span><i class="sw pig"></i>普通猪</span>
+            <span><i class="sw spring"></i>弹簧猪（首次命中会弹开小鸟）</span>
+          </div>
+          <p class="note">预测线上的菱形是顶点、准星是落点、蓝色三岔是分裂点。</p>
+        </section>
+      </aside>
+    </div>
+
+    <footer class="footer">
+      <span>拉弹弓决定怎么打 · 函数卡决定飞成什么样 · 滑块决定这一关的变量</span>
+      <span>纯静态 HTML + Canvas + 原生 JavaScript · 无外部依赖</span>
+    </footer>
+  </main>
+
+  <div class="modal" id="result" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h2 id="result-title">关卡完成</h2>
+      <div class="stars" id="result-stars">☆☆☆</div>
+      <div class="result-stats" id="result-stats"></div>
+      <div class="modal-actions">
+        <button class="ghost" id="btn-replay" type="button">再玩一次</button>
+        <button class="primary" id="btn-next-level" type="button">下一关 →</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/config.js"></script>
+  <script src="./js/physics.js"></script>
+  <script src="./js/render.js"></script>
+  <script src="./js/game.js"></script>
+  <script src="./js/main.js"></script>
+</body>
+</html>
