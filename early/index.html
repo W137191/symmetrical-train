@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>草创纪元 · 早期太空战舰档案</title>
+  <link rel="stylesheet" href="css/early.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <!-- 左上：标题与时代说明 -->
+  <header id="masthead" class="panel">
+    <div class="eyebrow">EARLY SPACEFARING · ARCHIVE 001</div>
+    <h1>草创纪元<span>早期太空战舰档案</span></h1>
+    <p class="lede">人类离开引力井最初几十年的粗笨造物。<br>铆接、外露、拼装——一切后来深空舰族的粗糙祖先。</p>
+  </header>
+
+  <!-- 顶部：舰种切换 -->
+  <nav id="ship-tabs" class="panel">
+    <button class="tab is-active" data-ship="forge"><i>01</i>炉心级</button>
+    <button class="tab" data-ship="sable"><i>02</i>檐鼠级</button>
+    <button class="tab" data-ship="hauler"><i>03</i>驮岳级</button>
+    <button class="tab" data-ship="spark"><i>04</i>启明星级</button>
+  </nav>
+
+  <!-- 左下：舰船档案 -->
+  <aside id="dossier" class="panel">
+    <div class="dossier-hd">
+      <div class="code-line"><span id="ship-code">FG-01</span><em id="counter">01 / 04</em></div>
+      <h2 id="ship-name">炉心级 · 试验主力舰</h2>
+      <div class="era-line"><span id="ship-era">草创纪元 · 公元 2189</span><b id="ship-role">第一代自研主力舰</b></div>
+    </div>
+    <p id="ship-desc" class="desc"></p>
+    <div id="ship-stats" class="stats"></div>
+  </aside>
+
+  <!-- 右上：视角与说明 -->
+  <aside id="tools" class="panel">
+    <div class="tool-hd">观察视角</div>
+    <div class="view-row">
+      <button class="view-btn is-active" data-view="free">自由</button>
+      <button class="view-btn" data-view="side">侧视</button>
+      <button class="view-btn" data-view="top">俯视</button>
+      <button class="view-btn" data-view="bow">艏视</button>
+      <button class="view-btn" data-view="stern">艉视</button>
+    </div>
+    <div class="tool-actions">
+      <button id="btn-auto" class="tool-btn">⟳ 自动环绕</button>
+      <button id="btn-reset" class="tool-btn">重置</button>
+    </div>
+    <div class="status-line" id="status-view">视角：自由</div>
+  </aside>
+
+  <!-- 底部：操作提示 -->
+  <footer id="hint">
+    左键拖拽旋转　·　滚轮缩放　·　右键拖拽平移　·　← → 切换舰种　·　上方标签直达档案
+  </footer>
+
+  <div class="corner tl"></div>
+  <div class="corner tr"></div>
+  <div class="corner bl"></div>
+  <div class="corner br"></div>
+
+  <script src="../ship-viewer/js/vendor/three.min.js"></script>
+  <script src="../ship-viewer/js/controls.js"></script>
+  <script src="js/early-ship.js"></script>
+  <script src="js/early-main.js"></script>
+</body>
+</html>

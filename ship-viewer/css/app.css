@@ -1,0 +1,294 @@
+/* 星轨深空风：冷灰底 + 银白细边 + 细体浅色标签 + 极简 HUD。
+   所有设计令牌集中在 :root，改主题只需改这里。 */
+:root {
+  --bg: #070c12;
+  --panel-bg: rgba(12, 20, 29, 0.72);
+  --panel-border: rgba(176, 203, 224, 0.16);
+  --border-strong: rgba(196, 220, 238, 0.34);
+  --text: #e6eef6;
+  --text-dim: #8fa4b6;
+  --text-faint: #60758a;
+  --accent: #8fd6c9;
+  --accent-soft: rgba(143, 214, 201, 0.14);
+  --accent-border: rgba(143, 214, 201, 0.52);
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ---------- 顶栏 ---------- */
+.topbar {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 66px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 22px;
+  pointer-events: none; /* 空白区仍可拖拽旋转 */
+  background: linear-gradient(to bottom, rgba(7, 12, 18, 0.86), rgba(7, 12, 18, 0));
+}
+
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark { color: var(--accent); display: inline-flex; }
+.brand-title {
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  color: var(--text);
+}
+.brand-sub {
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 300;
+  letter-spacing: 0.18em;
+  color: var(--text-faint);
+}
+
+.topbar-actions { display: flex; gap: 8px; pointer-events: auto; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  background: rgba(14, 22, 31, 0.6);
+  border: 1px solid var(--panel-border);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.chip:hover { color: var(--text); border-color: var(--border-strong); }
+.chip.is-on {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+/* ---------- 通用面板 ---------- */
+.panel {
+  position: fixed;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 2px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  padding: 4px 0 10px;
+}
+
+.panel-left { top: 84px; left: 20px; width: 222px; }
+.panel-help { right: 20px; bottom: 54px; width: 232px; padding-bottom: 6px; }
+
+.panel-block { padding: 8px 14px 12px; }
+.panel-block + .panel-block { border-top: 1px solid var(--panel-border); }
+
+.panel-title {
+  margin: 2px 0 12px;
+  padding-left: 9px;
+  position: relative;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.16em;
+  color: var(--text-dim);
+}
+.panel-title::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 1px; bottom: 1px;
+  width: 2px;
+  background: var(--accent);
+  opacity: 0.75;
+}
+.panel-title .count {
+  float: right;
+  font-size: 10px;
+  color: var(--text-faint);
+  letter-spacing: 0.05em;
+}
+
+/* ---------- 视角按钮 ---------- */
+.view-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.view-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 2px 7px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--panel-border);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.view-btn svg { opacity: 0.7; transition: opacity .15s; }
+.view-btn:hover { color: var(--text); border-color: var(--border-strong); }
+.view-btn:hover svg { opacity: 1; }
+.view-btn.is-active {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.view-btn.is-active svg { opacity: 1; }
+
+/* ---------- 部件开关 ---------- */
+.part-list { display: flex; flex-direction: column; gap: 1px; }
+.part-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 3px;
+  font-size: 11px;
+  font-weight: 300;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  cursor: pointer;
+  border-radius: 2px;
+  transition: color .15s, background .15s;
+}
+.part-item:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
+.part-item input { position: absolute; opacity: 0; pointer-events: none; }
+.part-box {
+  flex: none;
+  width: 13px; height: 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 1px;
+  display: grid;
+  place-items: center;
+  transition: background .15s, border-color .15s;
+}
+.part-box::after {
+  content: "";
+  width: 6px; height: 3px;
+  border-left: 1.5px solid var(--bg);
+  border-bottom: 1.5px solid var(--bg);
+  transform: rotate(-45deg) translateY(-1px);
+  opacity: 0;
+}
+.part-item input:checked + .part-box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.part-item input:checked + .part-box::after { opacity: 1; }
+.part-item input:focus-visible + .part-box { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 热辐射滑块 ---------- */
+.heat-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  margin: 6px 0 8px;
+  background: linear-gradient(to right, rgba(255, 150, 70, 0.75), rgba(255, 90, 40, 0.15));
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+.heat-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffb27a;
+  border: 1px solid rgba(255, 210, 170, 0.85);
+  box-shadow: 0 0 8px rgba(255, 140, 70, 0.55);
+}
+.heat-range::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ffb27a;
+  border: 1px solid rgba(255, 210, 170, 0.85);
+}
+.heat-hint {
+  font-size: 9.5px;
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+
+/* ---------- 控制说明 ---------- */
+.help-list { list-style: none; margin: 0; padding: 0 14px; }
+.help-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(176, 203, 224, 0.08);
+}
+.help-list li:last-child { border-bottom: none; }
+.help-list .key {
+  flex: none;
+  min-width: 66px;
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+.help-list .desc {
+  font-size: 11px;
+  font-weight: 300;
+  color: var(--text-dim);
+}
+
+/* ---------- 底部状态栏 ---------- */
+.statusbar {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 22px;
+  font-size: 10px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+  background: linear-gradient(to top, rgba(7, 12, 18, 0.88), rgba(7, 12, 18, 0));
+  pointer-events: none;
+}
+.statusbar .sep { width: 1px; height: 12px; background: var(--panel-border); }
+.statusbar .spacer { flex: 1; }
+.statusbar .hint { opacity: 0.7; }
+
+/* ---------- 窄屏适配 ---------- */
+@media (max-width: 720px) {
+  .panel-left { width: 190px; left: 10px; top: 74px; }
+  .panel-help { display: none; }
+  .brand-sub, .statusbar .hint { display: none; }
+  .topbar { padding: 0 12px; }
+}

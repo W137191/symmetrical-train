@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>超视距战争｜小行星采矿基地争夺战推演</title>
+  <link rel="stylesheet" href="css/app.css?v=20261213b">
+</head>
+<body>
+  <!-- 图标集中在这里，全部为内联 SVG，不依赖外部图标库 -->
+  <svg class="svg-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></symbol>
+    <symbol id="i-missile" viewBox="0 0 24 24"><path d="M14 3l7 7-4 1-3 3-2 6-2-2-1-4-4-1 6-3 3-3z"/></symbol>
+    <symbol id="i-heat" viewBox="0 0 24 24"><path d="M12 2s5 6 5 11a5 5 0 0 1-10 0c0-2 1-4 2-5 0 3 3 3 3 0 0-2-1-4 0-6z"/></symbol>
+    <symbol id="i-fuel" viewBox="0 0 24 24"><path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14H4zm10-8h3l3 3v5a2 2 0 0 1-2 2h-4z"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  </svg>
+
+  <canvas id="stage"></canvas>
+  <canvas id="hud"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+
+  <!-- 左上：推演信息 -->
+  <aside class="panel" id="info">
+    <div class="title">超视距战争</div>
+    <div class="sub">小行星采矿基地争夺战 · 一次性概念推演</div>
+    <div class="phase" id="m-phase">—</div>
+    <div class="row"><span>战场时间</span><b id="clock">T+00:00:00</b></div>
+    <div class="row"><span>时间流速</span><b id="m-rate">1×</b></div>
+    <div class="row" id="bt-row" style="display:none"><span>子弹时间</span><b id="m-bt">—</b></div>
+    <div class="row"><span>视距</span><b id="m-viewdist">—</b></div>
+    <div class="row"><span>飞行速度</span><b id="m-flyspeed">—</b></div>
+    <div class="row"><span>帧率 / 步进</span><b id="m-perf">—</b></div>
+    <div class="row"><span>确定性校验</span><b id="m-hash">—</b></div>
+    <div class="row"><span>交战距离</span><b id="m-range">—</b></div>
+    <div class="row"><span>光行时</span><b id="m-lag">—</b></div>
+    <div class="row"><span>激光炮台</span><b id="m-turrets">—</b></div>
+    <div class="row"><span>联盟存续</span><b id="m-blue">—</b></div>
+    <div class="row"><span>劫掠者存续</span><b id="m-red">—</b></div>
+  </aside>
+
+  <!-- 右上：双方舰队战况（照参考作品 fa/fb：主力舰 / 无人机 / 导弹 三行） -->
+  <aside class="panel" id="forces">
+    <div class="fleet a">
+      <div class="fleet-name"><span class="dot a"></span>矿业承包联盟 · 守备序列</div>
+      <div id="fa" class="fstats"></div>
+    </div>
+    <div class="fleet b">
+      <div class="fleet-name"><span class="dot b"></span>自由劫掠联合体 · 进攻序列</div>
+      <div id="fb" class="fstats"></div>
+    </div>
+    <div id="balance" class="balance">
+      <div class="bar a"><i id="bal-blue"></i></div>
+      <div class="bar b"><i id="bal-red"></i></div>
+    </div>
+    <div class="balance-legend"><span class="a">联盟战力</span><span class="b">劫掠者战力</span></div>
+    <div id="roster" class="roster"></div>
+  </aside>
+
+  <!-- 左下：目标遥测 -->
+  <aside class="panel" id="telemetry">
+    <div class="panel-hd">目标遥测</div>
+    <div id="detail"><div class="detail-empty">未选中单位<br/>左键点击任意单位或战术图标即可锁定跟随；<br/>双击聚焦，滚轮从 10 万公里全景一路拉近到舰体特写。</div></div>
+  </aside>
+
+  <!-- 左下偏右：部件透视（选中舰船时显示） -->
+  <aside id="xray" class="panel hidden"></aside>
+
+  <!-- 右下：推演日志 -->
+  <aside class="panel" id="log-panel">
+    <div class="panel-hd">推演日志</div>
+    <div id="log" class="log"></div>
+  </aside>
+
+  <!-- 底部：时间条 -->
+  <footer id="timebar" class="panel">
+    <button id="btn-play" data-action="toggle" class="tb-btn tb-play" title="暂停 / 播放">
+      <svg><use href="#i-pause"/></svg><span id="toggle-text">暂停</span>
+    </button>
+    <div class="sep"></div>
+    <button class="speed is-active" data-speed="1">1×<i>现实时间</i></button>
+    <button class="speed" data-speed="5">5×<i>5 秒/秒</i></button>
+    <button class="speed" data-speed="10">10×<i>10 秒/秒</i></button>
+    <button class="speed" data-speed="30">30×<i>30 秒/秒</i></button>
+    <button class="speed" data-speed="60">60×<i>1 分钟/秒</i></button>
+    <button class="speed" data-speed="120">120×<i>2 分钟/秒</i></button>
+    <div class="sep"></div>
+    <button id="btn-bullet" class="tb-btn" title="子弹时间：交战瞬间慢放（B）">
+      <span>子弹时间</span><i>B</i>
+    </button>
+    <button class="tb-btn" data-action="reset" title="重置推演">
+      <svg><use href="#i-reset"/></svg><span>重置</span>
+    </button>
+  </footer>
+
+  <!-- 进度条与读数 -->
+  <div id="statusbar">
+    <div class="timeline-wrap"><div id="timeline"></div></div>
+    <div class="readout">
+      <span><svg class="ic"><use href="#i-missile"/></svg><b id="r-missiles">0</b> 飞行中</span>
+      <span><svg class="ic"><use href="#i-heat"/></svg><b id="r-heat">0</b> 过热</span>
+      <span><svg class="ic"><use href="#i-fuel"/></svg><b id="r-fuel">0</b> 低燃料</span>
+    </div>
+  </div>
+
+  <div id="hint"></div>
+
+  <!-- 战局结算：推演结束时弹出，可关闭看战场或重新推演 -->
+  <div id="end" class="end hidden" aria-live="polite">
+    <div class="end-card">
+      <div class="end-kicker">SIMULATION COMPLETE · 推演结束</div>
+      <div class="end-verdict" id="end-verdict">—</div>
+      <div class="end-result" id="end-result">—</div>
+      <div class="end-rule"></div>
+      <div class="end-stats" id="end-stats"></div>
+      <div class="end-actions">
+        <button id="end-replay" class="btn btn-primary">重新推演</button>
+        <button id="end-close" class="btn">查看战场</button>
+      </div>
+      <div class="end-foot">所有数值由推演模型实时结算 · 无预置剧本</div>
+    </div>
+  </div>
+
+  <div id="intro" class="intro">
+    <div class="intro-inner">
+      <div class="intro-kicker">ONE-OFF CONCEPT SIMULATION</div>
+      <h1>超视距战争</h1>
+      <p>远未来 · 太阳系航运网 · 小行星采矿基地争夺战</p>
+      <p class="intro-note">这是一份为科幻世界观储备设定用的推演演示，不是游戏。<br>所有数值由内置物理与战术模型实时计算。</p>
+      <button id="intro-btn" class="btn btn-primary">进入推演</button>
+    </div>
+  </div>
+
+  <script src="js/vendor/three.min.js"></script>
+  <script src="js/config.js"></script>
+  <!-- 复用舰船结构展示子项目的深空舰船建模 -->
+  <script src="ship-viewer/js/config.js"></script>
+  <script src="ship-viewer/js/ship.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/sky-shaders.js"></script>
+  <script src="js/sun-shaders.js"></script>
+  <script src="js/plume-shaders.js"></script>
+  <script src="js/plumes.js"></script>
+  <script src="js/smaa-shaders.js"></script>
+  <script src="js/postfx.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
