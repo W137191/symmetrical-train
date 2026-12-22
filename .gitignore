@@ -1,0 +1,47 @@
+# ===== 操作系统生成文件 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== 编辑器 / IDE =====
+.vscode/
+.idea/
+*.swp
+
+# ===== 依赖与构建产物（按技术栈取消注释） =====
+# node_modules/
+# dist/
+# venv/
+# .venv/
+__pycache__/
+*.pyc
+
+# ===== 机器学习模型产物（训练出的权重，非源，勿提交） =====
+*.joblib
+*.pkl
+rf_model.joblib
+
+# ===== 大文件与临时文件 =====
+*.tmp
+*.log
+
+# ===== 项目三 fft_features.py 生成产物 / 自测目录（非源数据，勿提交） =====
+02-20Days-Challenge/项目三-手机声振诊断/raw_data/features.csv
+02-20Days-Challenge/项目三-手机声振诊断/raw_data/_selftest/
+# 真实采集的 WAV/CSV 是交付物，保持追踪（不忽略）。
+
+# ===== 安卓 / Gradle 构建产物（BatteryHeatMonitor） =====
+*.iml
+.gradle/
+local.properties
+.gradle/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# ===== 本地备份（旧批次数据，刻意不追踪，仅本机留存） =====
+_archive_工况3_20261103/
+
