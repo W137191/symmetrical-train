@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>铁底湾海战 - 战术指挥界面</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-dark: #0a0a0f;
+            --bg-panel: rgba(20, 20, 30, 0.9);
+            --accent-blue: #4a9eff;
+            --accent-green: #00ff88;
+            --accent-red: #ff4757;
+            --accent-yellow: #ffa502;
+            --text-primary: #e0e0e0;
+            --text-secondary: #8888aa;
+            --border-color: rgba(74, 158, 255, 0.3);
+            --glow-blue: 0 0 20px rgba(74, 158, 255, 0.3);
+            --glow-green: 0 0 15px rgba(0, 255, 136, 0.3);
+            --glow-red: 0 0 15px rgba(255, 71, 87, 0.3);
+        }
+
+        body {
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            overflow: hidden;
+            height: 100vh;
+            display: grid;
+            grid-template-rows: 60px 1fr 200px;
+        }
+
+        /* 背景效果 */
+        .bg-effect {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+            background: 
+                radial-gradient(ellipse at center, #1a1a2e 0%, var(--bg-dark) 70%),
+                linear-gradient(0deg, rgba(74, 158, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(74, 158, 255, 0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 40px 40px, 40px 40px;
+        }
+
+        .scan-line {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 5px;
+            background: linear-gradient(180deg, transparent, var(--accent-blue), transparent);
+            opacity: 0.1;
+            animation: scan 3s linear infinite;
+            z-index: -1;
+        }
+
+        @keyframes scan {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(100vh); }
+        }
+
+        /* 头部状态栏 */
+        header {
+            background: var(--bg-panel);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 30px;
+            backdrop-filter: blur(10px);
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .game-title {
+            font-size: 20px;
+            font-weight: bold;
+            color: var(--accent-blue);
+            text-shadow: var(--glow-blue);
+            letter-spacing: 2px;
+        }
+
+        .battle-info {
+            display: flex;
+            gap: 30px;
+            margin-left: 40px;
+        }
+
+        .info-item {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .info-label {
+            font-size: 12px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .info-value {
+            font-size: 18px;
+            font-weight: bold;
+            color: var(--text-primary);
+        }
+
+        .time-value {
+            color: var(--accent-green);
+            text-shadow: var(--glow-green);
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .ship-indicator {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 16px;
+            background: rgba(74, 158, 255, 0.1);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+        }
+
+        .ship-name {
+            color: var(--accent-blue);
+            font-weight: bold;
+        }
+
+        /* 主内容区 */
+        main {
+            display: grid;
+            grid-template-columns: 300px 1fr 350px;
+            gap: 20px;
+            padding: 20px;
+            overflow: hidden;
+        }
+
+        /* 面板样式 */
+        .panel {
+            background: var(--bg-panel);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 20px;
+            backdrop-filter: blur(10px);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .panel-title {
+            font-size: 16px;
+            font-weight: bold;
+            color: var(--accent-blue);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        /* 本舰状态面板 */
+        .ship-status {
+            overflow-y: auto;
+        }
+
+        .status-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid rgba(74, 158, 255, 0.1);
+        }
+
+        .status-label {
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+
+        .status-value {
+            color: var(--text-primary);
+            font-weight: bold;
+            font-size: 14px;
+        }
+
+        .status-value.warning {
+            color: var(--accent-yellow);
+        }
+
+        .status-value.danger {
+            color: var(--accent-red);
+        }
+
+        /* 战术地图区 */
+        .tactical-map {
+            position: relative;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .map-canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        .map-overlay {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 4px;
+            border: 1px solid var(--border-color);
+        }
+
+        .map-legend {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .map-legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 5px 0;
+        }
+
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+        }
+
+        /* 指令面板 */
+        .command-panel {
+            overflow-y: auto;
+        }
+
+        .command-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .command-btn {
+            padding: 15px;
+            background: rgba(74, 158, 255, 0.1);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            color: var(--text-primary);
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-align: left;
+        }
+
+        .command-btn:hover:not(:disabled) {
+            background: rgba(74, 158, 255, 0.2);
+            box-shadow: var(--glow-blue);
+            transform: translateX(5px);
+        }
+
+        .command-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .command-btn.active {
+            background: rgba(74, 158, 255, 0.3);
+            border-color: var(--accent-blue);
+        }
+
+        .command-name {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .command-desc {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .command-hotkey {
+            float: right;
+            font-size: 12px;
+            color: var(--accent-blue);
+        }
+
+        /* 战斗日志 */
+        .combat-log {
+            flex: 1;
+            overflow-y: auto;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .log-entry {
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(74, 158, 255, 0.1);
+        }
+
+        .log-time {
+            color: var(--accent-green);
+            margin-right: 8px;
+        }
+
+        .log-info {
+            color: var(--text-primary);
+        }
+
+        .log-warning {
+            color: var(--accent-yellow);
+        }
+
+        .log-danger {
+            color: var(--accent-red);
+        }
+
+        .log-success {
+            color: var(--accent-green);
+        }
+
+        /* 距离指示器 */
+        .distance-indicator {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px 20px;
+            border-radius: 8px;
+            border: 2px solid var(--border-color);
+            text-align: center;
+        }
+
+        .distance-value {
+            font-size: 32px;
+            font-weight: bold;
+            color: var(--accent-blue);
+            text-shadow: var(--glow-blue);
+        }
+
+        .distance-band {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-top: 5px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        /* 掷骰动画 */
+        .dice-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        .dice-overlay.show {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        .dice-container {
+            display: flex;
+            gap: 30px;
+        }
+
+        .dice {
+            width: 80px;
+            height: 80px;
+            background: linear-gradient(135deg, var(--accent-blue), #2d7dd2);
+            border: 2px solid var(--accent-blue);
+            border-radius: 12px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 48px;
+            font-weight: bold;
+            color: white;
+            box-shadow: var(--glow-blue);
+            animation: rollDice 0.5s ease;
+        }
+
+        @keyframes rollDice {
+            0% { transform: rotate(0deg) scale(0.5); opacity: 0; }
+            50% { transform: rotate(180deg) scale(1.2); }
+            100% { transform: rotate(360deg) scale(1); opacity: 1; }
+        }
+
+        .dice-total {
+            position: absolute;
+            bottom: -40px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            font-weight: bold;
+            color: var(--accent-green);
+            text-shadow: var(--glow-green);
+        }
+
+        /* 滚动条样式 */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.3);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--accent-blue);
+        }
+
+        /* 响应式 */
+        @media (max-width: 1200px) {
+            main {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto auto auto;
+                overflow-y: auto;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="bg-effect"></div>
+    <div class="scan-line"></div>
+
+    <!-- 掷骰动画层 -->
+    <div class="dice-overlay" id="diceOverlay">
+        <div class="dice-container">
+            <div class="dice" id="dice1">?</div>
+            <div class="dice" id="dice2">?</div>
+            <div class="dice-total" id="diceTotal">总计：?</div>
+        </div>
+    </div>
+
+    <!-- 头部状态栏 -->
+    <header>
+        <div class="header-left">
+            <div class="game-title">铁底湾海战 1942</div>
+            <div class="battle-info">
+                <div class="info-item">
+                    <span class="info-label">战役时间</span>
+                    <span class="info-value time-value" id="battleTime">01:35</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">距离</span>
+                    <span class="info-value" id="battleDistance">--</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">距离带</span>
+                    <span class="info-value" id="distanceBand">--</span>
+                </div>
+            </div>
+        </div>
+        <div class="header-right">
+            <div class="ship-indicator">
+                <span class="info-label">本舰</span>
+                <span class="ship-name" id="currentShipName">--</span>
+            </div>
+            <button class="command-btn" onclick="returnToMenu()" style="padding: 10px 20px;">
+                返回主菜单
+            </button>
+        </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main>
+        <!-- 本舰状态面板 -->
+        <div class="panel ship-status">
+            <div class="panel-title">本舰状态</div>
+            <div id="shipStatusContent">
+                <!-- 动态填充 -->
+            </div>
+        </div>
+
+        <!-- 战术地图 -->
+        <div class="panel tactical-map">
+            <canvas class="map-canvas" id="tacticalMap"></canvas>
+            <div class="map-overlay">
+                <div class="map-legend">
+                    <div class="map-legend-item">
+                        <div class="legend-color" style="background: var(--accent-blue);"></div>
+                        <span>本舰</span>
+                    </div>
+                    <div class="map-legend-item">
+                        <div class="legend-color" style="background: var(--accent-red);"></div>
+                        <span>敌舰</span>
+                    </div>
+                    <div class="map-legend-item">
+                        <div class="legend-color" style="background: var(--accent-yellow);"></div>
+                        <span>鱼雷轨迹</span>
+                    </div>
+                </div>
+            </div>
+            <div class="distance-indicator">
+                <div class="distance-value" id="mapDistance">--</div>
+                <div class="distance-band" id="mapDistanceBand">--</div>
+            </div>
+        </div>
+
+        <!-- 右侧面板 -->
+        <div class="panel command-panel">
+            <div class="panel-title">战术指令</div>
+            <div class="command-buttons" id="commandButtons">
+                <!-- 动态填充 -->
+            </div>
+            <div class="panel-title" style="margin-top: 20px;">战斗日志</div>
+            <div class="combat-log" id="combatLog">
+                <div class="log-entry">
+                    <span class="log-time">[01:35]</span>
+                    <span class="log-info">战斗开始！敌军舰队出现在雷达上</span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // 游戏状态
+        let gameState = {
+            ship: null,
+            time: '01:35',
+            distance: 10500, // 初始距离 10500 米
+            distanceBand: '远',
+            enemyDetected: false,
+            combatStarted: false,
+            logs: []
+        };
+
+        // 距离带定义
+        const distanceBands = {
+            '接舷': { min: 0, max: 1000, label: '接舷距离 (<1000m)' },
+            '近': { min: 1000, max: 4000, label: '近距离 (1000-4000m)' },
+            '中': { min: 4000, max: 8000, label: '中距离 (4000-8000m)' },
+            '远': { min: 8000, max: 12000, label: '远距离 (8000-12000m)' },
+            '极远': { min: 12000, max: 999999, label: '极远距离 (>12000m)' }
+        };
+
+        // 战术指令
+        const commands = [
+            {
+                id: 'changeCourse',
+                name: '改变航向',
+                desc: '调整本舰航向，规避鱼雷或占据 T 字头',
+                hotkey: '1'
+            },
+            {
+                id: 'changeSpeed',
+                name: '调整航速',
+                desc: '改变航速，配合舰队机动',
+                hotkey: '2'
+            },
+            {
+                id: 'mainGun',
+                name: '主炮射击',
+                desc: '发射主炮，进行炮击作战',
+                hotkey: '3'
+            },
+            {
+                id: 'torpedo',
+                name: '发射鱼雷',
+                desc: '发射九三式酸素鱼雷',
+                hotkey: '4'
+            },
+            {
+                id: 'searchLight',
+                name: '探照灯',
+                desc: '开启探照灯照明敌舰（夜战专用）',
+                hotkey: '5'
+            },
+            {
+                id: 'emergency',
+                name: '紧急机动',
+                desc: '紧急转向规避，-2 命中率但消耗大量燃油',
+                hotkey: '6'
+            }
+        ];
+
+        // 初始化
+        window.onload = function() {
+            loadShipData();
+            updateBattleInfo();
+            renderShipStatus();
+            renderCommands();
+            initTacticalMap();
+            startGameLoop();
+
+            // 接入增强战斗系统（敌舰AI / 夜战 / 损伤 / 任务 / 统计回放）
+            if (window.BattleSystems) {
+                BattleSystems.init();
+            }
+        };
+
+        // 加载舰船数据
+        function loadShipData() {
+            const savedShip = sessionStorage.getItem('selectedShip');
+            if (savedShip) {
+                gameState.ship = JSON.parse(savedShip);
+                document.getElementById('currentShipName').textContent = gameState.ship.name;
+            } else {
+                addLog('错误：未找到舰船数据，请返回主菜单重新选择', 'danger');
+            }
+        }
+
+        // 更新战斗信息
+        function updateBattleInfo() {
+            document.getElementById('battleTime').textContent = gameState.time;
+            document.getElementById('battleDistance').textContent = gameState.distance + 'm';
+            
+            // 判定距离带
+            let band = '极远';
+            for (const [key, value] of Object.entries(distanceBands)) {
+                if (gameState.distance >= value.min && gameState.distance < value.max) {
+                    band = key;
+                    break;
+                }
+            }
+            gameState.distanceBand = band;
+            
+            document.getElementById('distanceBand').textContent = band;
+            document.getElementById('mapDistance').textContent = gameState.distance + 'm';
+            document.getElementById('mapDistanceBand').textContent = distanceBands[band].label;
+        }
+
+        // 由内部耐久换算为状态等级（无血量设定：只呈现等级，不暴露任何数值）
+        function getConditionLevel(ship) {
+            const ratio = ship.maxHP ? ship.currentHP / ship.maxHP : 1;
+            if (ship.currentHP <= 0) return { text: '沉没', cls: 'danger' };
+            if (ratio > 0.75) return { text: '完好', cls: '' };
+            if (ratio > 0.5) return { text: '轻度受损', cls: '' };
+            if (ratio > 0.25) return { text: '中度受损', cls: 'warning' };
+            return { text: '重度受损', cls: 'danger' };
+        }
+
+        // 渲染本舰状态
+        function renderShipStatus() {
+            if (!gameState.ship) return;
+
+            const content = document.getElementById('shipStatusContent');
+            const condition = getConditionLevel(gameState.ship);
+
+            content.innerHTML = `
+                <div class="status-row">
+                    <span class="status-label">舰名</span>
+                    <span class="status-value">${gameState.ship.name}</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">舰级</span>
+                    <span class="status-value">${gameState.ship.type}</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">舰体状态</span>
+                    <span class="status-value ${condition.cls}">${condition.text}</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">排水量</span>
+                    <span class="status-value">${gameState.ship.displacement} 吨</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">航速</span>
+                    <span class="status-value ${gameState.ship.speedPenalty > 0 ? 'warning' : ''}">${(gameState.ship.displaySpeed !== undefined ? gameState.ship.displaySpeed : gameState.ship.speed)} 节</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">主炮</span>
+                    <span class="status-value">${gameState.ship.mainGuns}</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">鱼雷</span>
+                    <span class="status-value">${gameState.ship.torpedoes}</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">装甲</span>
+                    <span class="status-value">${gameState.ship.armor}mm</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">火控</span>
+                    <span class="status-value">${gameState.ship.fireControl}</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">夜战加成</span>
+                    <span class="status-value">+${gameState.ship.nightBonus}</span>
+                </div>
+            `;
+        }
+
+        // 渲染指令按钮
+        function renderCommands() {
+            const container = document.getElementById('commandButtons');
+            container.innerHTML = commands.map(cmd => `
+                <button class="command-btn" onclick="executeCommand('${cmd.id}')" id="btn-${cmd.id}">
+                    <span class="command-name">${cmd.name}</span>
+                    <span class="command-desc">${cmd.desc}</span>
+                    <span class="command-hotkey">[${cmd.hotkey}]</span>
+                </button>
+            `).join('');
+        }
+
+        // 执行指令
+        function executeCommand(commandId) {
+            const cmd = commands.find(c => c.id === commandId);
+            addLog(`下达指令：${cmd.name}`, 'info');
+
+            switch(commandId) {
+                case 'mainGun':
+                    executeMainGunAttack();
+                    break;
+                case 'torpedo':
+                    executeTorpedoAttack();
+                    break;
+                case 'searchLight':
+                    if (window.BattleSystems) BattleSystems.toggleSearchLight();
+                    else executeSearchLight();
+                    break;
+                default:
+                    addLog(`${cmd.name}指令正在开发中...`, 'warning');
+            }
+
+            // 更新按钮状态
+            document.querySelectorAll('.command-btn').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(`btn-${commandId}`).classList.add('active');
+        }
+
+        // 主炮射击
+        function executeMainGunAttack() {
+            addLog('主炮射击开始！', 'info');
+
+            // 通知增强系统：主炮发射数 +1
+            if (window.BattleSystems) BattleSystems.onPlayerAttack('mainGun');
+
+            // 主炮全毁时无法射击
+            if (gameState.ship.gunPenalty >= 3) {
+                addLog('主炮系统已全部瘫痪，无法射击！', 'danger');
+                return;
+            }
+            
+            // 距离修正
+            let distanceMod = 0;
+            switch(gameState.distanceBand) {
+                case '极远': distanceMod = -4; break;
+                case '远': distanceMod = -2; break;
+                case '中': distanceMod = 0; break;
+                case '近': distanceMod = +2; break;
+                case '接舷': distanceMod = +4; break;
+            }
+
+            // 火控修正（叠加火控损伤惩罚）
+            let fireControlMod = 0;
+            if (gameState.ship.fireControl === '优秀') fireControlMod = +2;
+            else if (gameState.ship.fireControl === '良好') fireControlMod = +1;
+            fireControlMod -= (gameState.ship.fireControlPenalty || 0);
+            fireControlMod -= (gameState.ship.gunPenalty || 0);
+
+            // 夜战修正（探照灯战术）
+            const nightMod = window.BattleSystems ? BattleSystems.getPlayerAttackMod('mainGun') : 0;
+
+            // 掷骰判定
+            rollDice(2, (total, dice1, dice2) => {
+                const rollResult = total + distanceMod + fireControlMod + nightMod;
+                const fmt = n => (n >= 0 ? '+' : '') + n;
+                addLog(`掷骰结果：${dice1}+${dice2}${fmt(distanceMod)}(距离)${fmt(fireControlMod)}(火控)${fmt(nightMod)}(夜战) = ${rollResult}`, 'info');
+
+                if (rollResult >= 10) {
+                    addLog('大成功！主炮命中敌舰！', 'success');
+                    if (window.BattleSystems) setTimeout(() => BattleSystems.onPlayerHit('mainGun', 2), 1000);
+                    else setTimeout(() => executeDamageCheck('mainGun'), 1000);
+                } else if (rollResult >= 7) {
+                    addLog('成功！主炮命中敌舰！', 'success');
+                    if (window.BattleSystems) setTimeout(() => BattleSystems.onPlayerHit('mainGun', 1), 1000);
+                    else setTimeout(() => executeDamageCheck('mainGun'), 1000);
+                } else {
+                    addLog('失败！主炮未命中目标', 'warning');
+                }
+            });
+        }
+
+        // 鱼雷攻击
+        function executeTorpedoAttack() {
+            addLog('九三式酸素鱼雷发射！（隐蔽性极高，敌舰难以预警）', 'info');
+
+            // 通知增强系统：鱼雷发射数 +1
+            if (window.BattleSystems) BattleSystems.onPlayerAttack('torpedo');
+
+            // 鱼雷在近距离效果最佳
+            let torpedoMod = 0;
+            switch(gameState.distanceBand) {
+                case '极远': torpedoMod = -6; break;
+                case '远': torpedoMod = -4; break;
+                case '中': torpedoMod = -2; break;
+                case '近': torpedoMod = +2; break;
+                case '接舷': torpedoMod = +4; break;
+            }
+
+            // 九三式鱼雷隐蔽性强，不受夜战惩罚影响
+            const nightMod = 0;
+
+            rollDice(2, (total, dice1, dice2) => {
+                const rollResult = total + torpedoMod + nightMod;
+                const fmt = n => (n >= 0 ? '+' : '') + n;
+                addLog(`掷骰结果：${dice1}+${dice2}${fmt(torpedoMod)}(距离)${fmt(nightMod)}(隐蔽) = ${rollResult}`, 'info');
+
+                if (rollResult >= 10) {
+                    addLog('大成功！鱼雷命中敌舰！九三式鱼雷威力惊人！', 'success');
+                    if (window.BattleSystems) setTimeout(() => BattleSystems.onPlayerHit('torpedo', 2), 1000);
+                    else setTimeout(() => executeDamageCheck('torpedo'), 1000);
+                } else if (rollResult >= 7) {
+                    addLog('成功！鱼雷命中敌舰！', 'success');
+                    if (window.BattleSystems) setTimeout(() => BattleSystems.onPlayerHit('torpedo', 1), 1000);
+                    else setTimeout(() => executeDamageCheck('torpedo'), 1000);
+                } else {
+                    addLog('失败！鱼雷未命中目标', 'warning');
+                }
+            });
+        }
+
+        // 探照灯
+        function executeSearchLight() {
+            addLog('探照灯开启！ illumination 敌舰', 'warning');
+            addLog('警告：开启探照灯会使本舰成为优先目标！', 'danger');
+            // TODO: 实现夜战机制
+        }
+
+        // 掷骰动画
+        function rollDice(numDice, callback) {
+            const overlay = document.getElementById('diceOverlay');
+            const dice1El = document.getElementById('dice1');
+            const dice2El = document.getElementById('dice2');
+            const totalEl = document.getElementById('diceTotal');
+
+            overlay.classList.add('show');
+
+            // 生成随机数
+            const dice1 = Math.floor(Math.random() * 6) + 1;
+            const dice2 = Math.floor(Math.random() * 6) + 1;
+            const total = dice1 + dice2;
+
+            setTimeout(() => {
+                dice1El.textContent = dice1;
+                dice2El.textContent = dice2;
+                totalEl.textContent = `总计：${total}`;
+            }, 500);
+
+            setTimeout(() => {
+                overlay.classList.remove('show');
+                callback(total, dice1, dice2);
+            }, 2000);
+        }
+
+        // 损伤判定
+        function executeDamageCheck(attackType) {
+            addLog('开始损伤判定...', 'info');
+            
+            // 1d6 判定部位
+            const部位 = ['水线', '炮塔', '火控', '舵机', '弹药库', '引擎'];
+            const dice = Math.floor(Math.random() * 6) + 1;
+            const damageLocation = 部位 [dice - 1];
+
+            addLog(`损伤部位判定：${dice} → ${damageLocation}`, 'warning');
+
+            // 根据攻击类型和装甲判定穿透
+            let penetrates = false;
+            if (attackType === 'mainGun') {
+                // 主炮穿透判定（简化版）
+                penetrates = Math.random() > 0.3; // 70% 穿透率
+            } else if (attackType === 'torpedo') {
+                // 鱼雷穿透率极高
+                penetrates = Math.random() > 0.1; // 90% 穿透率
+            }
+
+            if (penetrates) {
+                addLog('装甲被击穿！敌舰' + damageLocation + '遭到破坏！', 'danger');
+            } else {
+                addLog('装甲成功抵御攻击！', 'success');
+            }
+        }
+
+        // 添加日志
+        function addLog(message, type = 'info') {
+            const logContainer = document.getElementById('combatLog');
+            const time = gameState.time;
+            const logEntry = document.createElement('div');
+            logEntry.className = `log-entry log-${type}`;
+            logEntry.innerHTML = `<span class="log-time">[${time}]</span><span>${message}</span>`;
+            logContainer.appendChild(logEntry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+
+        // 初始化战术地图
+        function initTacticalMap() {
+            const canvas = document.getElementById('tacticalMap');
+            const ctx = canvas.getContext('2d');
+            
+            // 设置画布大小
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+
+            // 绘制地图
+            function drawMap() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // 绘制网格
+                ctx.strokeStyle = 'rgba(74, 158, 255, 0.1)';
+                ctx.lineWidth = 1;
+                for (let x = 0; x < canvas.width; x += 40) {
+                    ctx.beginPath();
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, canvas.height);
+                    ctx.stroke();
+                }
+                for (let y = 0; y < canvas.height; y += 40) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, y);
+                    ctx.lineTo(canvas.width, y);
+                    ctx.stroke();
+                }
+
+                // 绘制本舰（蓝色三角形）
+                ctx.fillStyle = '#4a9eff';
+                ctx.beginPath();
+                ctx.moveTo(canvas.width * 0.3, canvas.height * 0.5);
+                ctx.lineTo(canvas.width * 0.25, canvas.height * 0.45);
+                ctx.lineTo(canvas.width * 0.25, canvas.height * 0.55);
+                ctx.closePath();
+                ctx.fill();
+
+                // 绘制敌舰（红色三角形）
+                ctx.fillStyle = '#ff4757';
+                ctx.beginPath();
+                ctx.moveTo(canvas.width * 0.7, canvas.height * 0.5);
+                ctx.lineTo(canvas.width * 0.75, canvas.height * 0.45);
+                ctx.lineTo(canvas.width * 0.75, canvas.height * 0.55);
+                ctx.closePath();
+                ctx.fill();
+
+                // 绘制距离线
+                ctx.strokeStyle = 'rgba(74, 158, 255, 0.5)';
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                ctx.moveTo(canvas.width * 0.3, canvas.height * 0.5);
+                ctx.lineTo(canvas.width * 0.7, canvas.height * 0.5);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            drawMap();
+        }
+
+        // 游戏循环
+        function startGameLoop() {
+            setInterval(() => {
+                // 模拟时间流逝
+                const [hours, minutes] = gameState.time.split(':').map(Number);
+                let newMinutes = minutes + 1;
+                let newHours = hours;
+                if (newMinutes >= 60) {
+                    newMinutes = 0;
+                    newHours++;
+                }
+                gameState.time = `${String(newHours).padStart(2, '0')}:${String(newMinutes).padStart(2, '0')}`;
+
+                // 模拟距离变化
+                if (Math.random() > 0.7) {
+                    const change = (Math.random() - 0.5) * 500;
+                    gameState.distance = Math.max(500, Math.min(20000, Math.floor(gameState.distance + change)));
+                }
+
+                updateBattleInfo();
+
+                // 敌舰AI决策（自动反击）与任务推进
+                if (window.BattleSystems) BattleSystems.onTick();
+            }, 5000); // 每 5 秒更新一次
+        }
+
+        // 返回主菜单
+        function returnToMenu() {
+            if (confirm('确定要返回主菜单吗？当前战斗进度将丢失。')) {
+                window.location.href = 'index.html';
+            }
+        }
+
+        // 键盘快捷键
+        document.addEventListener('keydown', (e) => {
+            const key = e.key;
+            if (key >= '1' && key <= '6') {
+                executeCommand(commands[parseInt(key) - 1].id);
+            }
+        });
+    </script>
+
+    <!-- 增强战斗系统：敌舰AI / 夜战 / 损伤部位 / 战役任务 / 回放统计 -->
+    <script src="js/battle-systems.js"></script>
+</body>
+</html>

@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>二战太平洋战区海战裁判引擎</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-dark: #0a0a0f;
+            --bg-panel: #12121a;
+            --bg-card: #1a1a25;
+            --border: #2a2a3a;
+            --text-primary: #e0e0e0;
+            --text-secondary: #888899;
+            --accent-blue: #4a9eff;
+            --accent-red: #ff4a4a;
+            --accent-gold: #ffd700;
+            --accent-green: #4aff9e;
+            --glow-blue: 0 0 20px rgba(74, 158, 255, 0.3);
+            --glow-red: 0 0 20px rgba(255, 74, 74, 0.3);
+        }
+
+        body {
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+            line-height: 1.6;
+        }
+
+        /* 背景网格效果 */
+        .bg-grid {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: 
+                linear-gradient(rgba(74, 158, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(74, 158, 255, 0.03) 1px, transparent 1px);
+            background-size: 50px 50px;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* 扫描线效果 */
+        .scanline {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(
+                to bottom,
+                transparent 0%,
+                rgba(74, 158, 255, 0.02) 50%,
+                transparent 100%
+            );
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 1000;
+            animation: scan 8s linear infinite;
+        }
+
+        @keyframes scan {
+            0% { background-position: 0 0; }
+            100% { background-position: 0 100%; }
+        }
+
+        .container {
+            position: relative;
+            z-index: 1;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        /* 标题区域 */
+        .header {
+            text-align: center;
+            padding: 40px 0;
+            border-bottom: 2px solid var(--border);
+            margin-bottom: 40px;
+        }
+
+        .title {
+            font-size: 2.5em;
+            font-weight: bold;
+            color: var(--accent-blue);
+            text-shadow: var(--glow-blue);
+            margin-bottom: 10px;
+            letter-spacing: 3px;
+        }
+
+        .subtitle {
+            font-size: 1.2em;
+            color: var(--text-secondary);
+            margin-bottom: 20px;
+        }
+
+        .mission-info {
+            display: flex;
+            justify-content: center;
+            gap: 40px;
+            flex-wrap: wrap;
+        }
+
+        .mission-item {
+            background: var(--bg-panel);
+            padding: 15px 30px;
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            min-width: 200px;
+        }
+
+        .mission-label {
+            color: var(--text-secondary);
+            font-size: 0.9em;
+            margin-bottom: 5px;
+        }
+
+        .mission-value {
+            color: var(--accent-gold);
+            font-size: 1.1em;
+            font-weight: bold;
+        }
+
+        /* 舰船选择区域 */
+        .ships-section {
+            margin-bottom: 40px;
+        }
+
+        .section-title {
+            font-size: 1.5em;
+            color: var(--text-primary);
+            margin-bottom: 20px;
+            padding-left: 15px;
+            border-left: 4px solid var(--accent-blue);
+        }
+
+        .ships-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 20px;
+        }
+
+        .ship-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 20px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .ship-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 3px;
+            background: linear-gradient(90deg, var(--accent-blue), transparent);
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+
+        .ship-card:hover {
+            transform: translateY(-5px);
+            border-color: var(--accent-blue);
+            box-shadow: var(--glow-blue);
+        }
+
+        .ship-card:hover::before {
+            opacity: 1;
+        }
+
+        .ship-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .ship-name {
+            font-size: 1.3em;
+            font-weight: bold;
+            color: var(--accent-blue);
+        }
+
+        .ship-type {
+            font-size: 0.85em;
+            color: var(--text-secondary);
+            background: var(--bg-panel);
+            padding: 4px 10px;
+            border-radius: 3px;
+        }
+
+        .ship-stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .stat {
+            background: var(--bg-panel);
+            padding: 8px;
+            border-radius: 4px;
+        }
+
+        .stat-label {
+            font-size: 0.8em;
+            color: var(--text-secondary);
+            margin-bottom: 3px;
+        }
+
+        .stat-value {
+            font-size: 1em;
+            color: var(--text-primary);
+            font-weight: bold;
+        }
+
+        .ship-arms {
+            margin-bottom: 15px;
+        }
+
+        .arm-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px dashed var(--border);
+        }
+
+        .arm-label {
+            color: var(--text-secondary);
+        }
+
+        .arm-value {
+            color: var(--text-primary);
+            font-weight: bold;
+        }
+
+        .ship-tactics {
+            background: var(--bg-panel);
+            padding: 12px;
+            border-radius: 5px;
+            font-size: 0.9em;
+        }
+
+        .tactic-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+
+        .tactic-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .tactic-icon {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 10px;
+        }
+
+        .tactic-icon.blue { background: var(--accent-blue); }
+        .tactic-icon.red { background: var(--accent-red); }
+        .tactic-icon.gold { background: var(--accent-gold); }
+
+        .ship-number {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            font-size: 2em;
+            font-weight: bold;
+            color: var(--border);
+            opacity: 0.5;
+        }
+
+        /* 规则说明区域 */
+        .rules-section {
+            background: var(--bg-panel);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 25px;
+            margin-bottom: 30px;
+        }
+
+        .rules-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+        }
+
+        .rule-item {
+            background: var(--bg-card);
+            padding: 15px;
+            border-radius: 5px;
+            border-left: 3px solid var(--accent-blue);
+        }
+
+        .rule-title {
+            font-weight: bold;
+            color: var(--accent-blue);
+            margin-bottom: 8px;
+        }
+
+        .rule-content {
+            font-size: 0.9em;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+
+        /* 开始按钮 */
+        .start-section {
+            text-align: center;
+            padding: 40px 0;
+        }
+
+        .start-btn {
+            background: linear-gradient(135deg, var(--accent-blue), #2d7dd2);
+            color: white;
+            border: none;
+            padding: 20px 80px;
+            font-size: 1.5em;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            box-shadow: var(--glow-blue);
+        }
+
+        .start-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 40px rgba(74, 158, 255, 0.5);
+        }
+
+        .start-btn:active {
+            transform: scale(0.98);
+        }
+
+        .start-btn:disabled {
+            background: var(--border);
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        /* 状态栏 */
+        .status-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background: var(--bg-panel);
+            border-top: 1px solid var(--border);
+            padding: 10px 20px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.85em;
+            color: var(--text-secondary);
+            z-index: 100;
+        }
+
+        .status-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent-green);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        /* 响应式 */
+        @media (max-width: 768px) {
+            .title {
+                font-size: 1.8em;
+            }
+
+            .ships-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .mission-info {
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            .start-btn {
+                padding: 15px 50px;
+                font-size: 1.2em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="bg-grid"></div>
+    <div class="scanline"></div>
+
+    <div class="container">
+        <!-- 头部区域 -->
+        <header class="header">
+            <h1 class="title">二战太平洋战区海战裁判引擎</h1>
+            <p class="subtitle">Umpire Engine - Pacific Theater 1942</p>
+            
+            <div class="mission-info">
+                <div class="mission-item">
+                    <div class="mission-label">战役</div>
+                    <div class="mission-value">第一次所罗门海战</div>
+                </div>
+                <div class="mission-item">
+                    <div class="mission-label">时间</div>
+                    <div class="mission-value">1942 年 8 月 9 日 01:35</div>
+                </div>
+                <div class="mission-item">
+                    <div class="mission-label">地点</div>
+                    <div class="mission-value">铁底湾 - 萨沃岛</div>
+                </div>
+                <div class="mission-item">
+                    <div class="mission-label">夜况</div>
+                    <div class="mission-value">极暗，雷雨刚过</div>
+                </div>
+            </div>
+        </header>
+
+        <!-- 舰船选择区域 -->
+        <section class="ships-section">
+            <h2 class="section-title">请选择您的座舰</h2>
+            
+            <div class="ships-grid">
+                <!-- 鸟海号 -->
+                <div class="ship-card" onclick="selectShip(1)">
+                    <div class="ship-number">1</div>
+                    <div class="ship-header">
+                        <div class="ship-name">鸟海号</div>
+                        <div class="ship-type">高雄级重巡洋舰</div>
+                    </div>
+                    
+                    <div class="ship-stats">
+                        <div class="stat">
+                            <div class="stat-label">排水量</div>
+                            <div class="stat-value">15,781 吨</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-label">航速</div>
+                            <div class="stat-value">34.2 节</div>
+                        </div>
+                    </div>
+                    
+                    <div class="ship-arms">
+                        <div class="arm-row">
+                            <span class="arm-label">主炮</span>
+                            <span class="arm-value">20.3cm ×10</span>
+                        </div>
+                        <div class="arm-row">
+                            <span class="arm-label">鱼雷</span>
+                            <span class="arm-value">九三式 ×16</span>
+                        </div>
+                        <div class="arm-row">
+                            <span class="arm-label">侧舷装甲</span>
+                            <span class="arm-value">127mm</span>
+                        </div>
+                    </div>
+                    
+                    <div class="ship-tactics">
+                        <div class="tactic-item">
+                            <div class="tactic-icon blue"></div>
+                            <span>火力密度最高，T 字头抢占能力强</span>
+                        </div>
+                        <div class="tactic-item">
+                            <div class="tactic-icon red"></div>
+                            <span>目标大，被命中概率高</span>
+                        </div>
+                        <div class="tactic-item">
+                            <div class="tactic-icon gold"></div>
+                            <span>夜战修正值 +2</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 古鹰号 -->
+                <div class="ship-card" onclick="selectShip(2)">
+                    <div class="ship-number">2</div>
+                    <div class="ship-header">
+                        <div class="ship-name">古鹰号</div>
+                        <div class="ship-type">古鹰级重巡洋舰</div>
+                    </div>
+                    
+                    <div class="ship-stats">
+                        <div class="stat">
+                            <div class="stat-label">排水量</div>
+                            <div class="stat-value">11,273 吨</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-label">航速</div>
+                            <div class="stat-value">34.5 节</div>
+                        </div>
+                    </div>
+                    
+                    <div class="ship-arms">
+                        <div class="arm-row">
+                            <span class="arm-label">主炮</span>
+                            <span class="arm-value">20.3cm ×6</span>
+                        </div>
+                        <div class="arm-row">
+                            <span class="arm-label">鱼雷</span>
+                            <span class="arm-value">九三式 ×6</span>
+                        </div>
+                        <div class="arm-row">
+                            <span class="arm-label">侧舷装甲</div>
+                            <span class="arm-value">76mm</span>
+                        </div>
+                    </div>
+                    
+                    <div class="ship-tactics">
+                        <div class="tactic-item">
+                            <div class="tactic-icon blue"></div>
+                            <span>鱼雷偷袭，避免正面炮战</span>
+                        </div>
+                        <div class="tactic-item">
+                            <div class="tactic-icon red"></div>
+                            <span>装甲薄如纸，火控差</span>
+                        </div>
+                        <div class="tactic-item">
+                            <div class="tactic-icon gold"></div>
+                            <span>鱼雷发射需转舵瞄准</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 夕张号 -->
+                <div class="ship-card" onclick="selectShip(3)">
+                    <div class="ship-number">3</div>
+                    <div class="ship-header">
+                        <div class="ship-name">夕张号</div>
+                        <div class="ship-type">试验型轻巡洋舰</div>
+                    </div>
+                    
+                    <div class="ship-stats">
+                        <div class="stat">
+                            <div class="stat-label">排水量</div>
+                            <div class="stat-value">4,500 吨</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-label">航速</div>
+                            <div class="stat-value">35.5 节</div>
+                        </div>
+                    </div>
+                    
+                    <div class="ship-arms">
+                        <div class="arm-row">
+                            <span class="arm-label">主炮</span>
+                            <span class="arm-value">14cm ×6</span>
+                        </div>
+                        <div class="arm-row">
+                            <span class="arm-label">鱼雷</span>
+                            <span class="arm-value">九三式 ×4</span>
+                        </div>
+                        <div class="arm-row">
+                            <span class="arm-label">侧舷装甲</span>
+                            <span class="arm-value">38mm</span>
+                        </div>
+                    </div>
+                    
+                    <div class="ship-tactics">
+                        <div class="tactic-item">
+                            <div class="tactic-icon blue"></div>
+                            <span>高速切入近战，放雷后撤离</span>
+                        </div>
+                        <div class="tactic-item">
+                            <div class="tactic-icon red"></div>
+                            <span>一发 203mm 即可重创</span>
+                        </div>
+                        <div class="tactic-item">
+                            <div class="tactic-icon gold"></div>
+                            <span>转舵极快，隐蔽性极佳</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 夕凪号 -->
+                <div class="ship-card" onclick="selectShip(4)">
+                    <div class="ship-number">4</div>
+                    <div class="ship-header">
+                        <div class="ship-name">夕凪号</div>
+                        <div class="ship-type">神风级驱逐舰</div>
+                    </div>
+                    
+                    <div class="ship-stats">
+                        <div class="stat">
+                            <div class="stat-label">排水量</div>
+                            <div class="stat-value">1,400 吨</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-label">航速</div>
+                            <div class="stat-value">31.5 节</div>
+                        </div>
+                    </div>
+                    
+                    <div class="ship-arms">
+                        <div class="arm-row">
+                            <span class="arm-label">主炮</span>
+                            <span class="arm-value">12cm ×4</span>
+                        </div>
+                        <div class="arm-row">
+                            <span class="arm-label">鱼雷</span>
+                            <span class="arm-value">六年式 ×4</span>
+                        </div>
+                        <div class="arm-row">
+                            <span class="arm-label">侧舷装甲</span>
+                            <span class="arm-value">无装甲</span>
+                        </div>
+                    </div>
+                    
+                    <div class="ship-tactics">
+                        <div class="tactic-item">
+                            <div class="tactic-icon blue"></div>
+                            <span>拉烟掩护、护航、近距偷袭</span>
+                        </div>
+                        <div class="tactic-item">
+                            <div class="tactic-icon red"></div>
+                            <span>无任何抗伤能力</span>
+                        </div>
+                        <div class="tactic-item">
+                            <div class="tactic-icon gold"></div>
+                            <span>夜间极难被发现</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 规则说明区域 -->
+        <section class="rules-section">
+            <h2 class="section-title">推演规则说明</h2>
+            
+            <div class="rules-grid">
+                <div class="rule-item">
+                    <div class="rule-title">距离判定</div>
+                    <div class="rule-content">
+                        极远 (>12000m) / 远 (8000-12000m) / 中 (4000-8000m) / 近 (<4000m) / 接舷 (<1000m)
+                    </div>
+                </div>
+                
+                <div class="rule-item">
+                    <div class="rule-title">命中判定</div>
+                    <div class="rule-content">
+                        2d6 + 修正值<br>
+                        ≥10 大成功 | 7-9 成功 | ≤6 失败
+                    </div>
+                </div>
+                
+                <div class="rule-item">
+                    <div class="rule-title">损伤判定</div>
+                    <div class="rule-content">
+                        命中后判定装甲穿透 → 掷 1d6 判定部位<br>
+                        (水线/炮塔/火控/舵机/弹药库)
+                    </div>
+                </div>
+                
+                <div class="rule-item">
+                    <div class="rule-title">夜战机制</div>
+                    <div class="rule-content">
+                        未开灯主炮 -4<br>
+                        开灯我方 +4 但敌方对我方 +4
+                    </div>
+                </div>
+                
+                <div class="rule-item">
+                    <div class="rule-title">九三式鱼雷</div>
+                    <div class="rule-content">
+                        隐蔽性极高，命中前敌方可无预警
+                    </div>
+                </div>
+                
+                <div class="rule-item">
+                    <div class="rule-title">绝对无血量</div>
+                    <div class="rule-content">
+                        命中后必须结合装甲数据判定穿透
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 开始按钮 -->
+        <section class="start-section">
+            <button class="start-btn" id="startBtn" onclick="startGame()" disabled>
+                开始推演
+            </button>
+        </section>
+    </div>
+
+    <!-- 状态栏 -->
+    <div class="status-bar">
+        <div class="status-item">
+            <div class="status-indicator"></div>
+            <span>裁判引擎就绪</span>
+        </div>
+        <div class="status-item">
+            <span>请选择座舰以继续</span>
+        </div>
+        <div class="status-item">
+            <span>v1.0.0</span>
+        </div>
+    </div>
+
+    <script>
+        let selectedShip = null;
+
+        const shipData = {
+            1: {
+                name: '鸟海号',
+                type: '高雄级重巡洋舰',
+                displacement: 15781,
+                speed: 34.2,
+                mainGuns: '20.3cm ×10',
+                torpedoes: '九三式 ×16',
+                armor: 127,
+                nightBonus: 2,
+                tactics: '远程炮击主导，雷击补刀'
+            },
+            2: {
+                name: '古鹰号',
+                type: '古鹰级重巡洋舰',
+                displacement: 11273,
+                speed: 34.5,
+                mainGuns: '20.3cm ×6',
+                torpedoes: '九三式 ×6',
+                armor: 76,
+                nightBonus: -1,
+                tactics: '鱼雷偷袭，避免正面炮战'
+            },
+            3: {
+                name: '夕张号',
+                type: '试验型轻巡洋舰',
+                displacement: 4500,
+                speed: 35.5,
+                mainGuns: '14cm ×6',
+                torpedoes: '九三式 ×4',
+                armor: 38,
+                nightBonus: -3,
+                tactics: '高速切入近战，放雷后撤离'
+            },
+            4: {
+                name: '夕凪号',
+                type: '神风级驱逐舰',
+                displacement: 1400,
+                speed: 31.5,
+                mainGuns: '12cm ×4',
+                torpedoes: '六年式 ×4',
+                armor: 0,
+                nightBonus: -5,
+                tactics: '拉烟掩护、护航、近距偷袭'
+            }
+        };
+
+        function selectShip(shipId) {
+            selectedShip = shipId;
+            
+            // 移除所有选中状态
+            document.querySelectorAll('.ship-card').forEach(card => {
+                card.style.borderColor = 'var(--border)';
+                card.style.boxShadow = 'none';
+            });
+            
+            // 添加选中状态
+            const selectedCard = document.querySelector(`.ship-card:nth-child(${shipId})`);
+            selectedCard.style.borderColor = 'var(--accent-gold)';
+            selectedCard.style.boxShadow = '0 0 30px rgba(255, 215, 0, 0.4)';
+            
+            // 启用开始按钮
+            document.getElementById('startBtn').disabled = false;
+            
+            // 更新状态栏
+            document.querySelector('.status-bar .status-item:nth-child(2) span').textContent = 
+                `已选择：${shipData[shipId].name} - ${shipData[shipId].tactics}`;
+        }
+
+        function startGame() {
+            if (!selectedShip) {
+                alert('请先选择座舰');
+                return;
+            }
+            
+            const ship = shipData[selectedShip];
+            
+            // 保存舰船数据到 sessionStorage
+            sessionStorage.setItem('selectedShip', JSON.stringify(ship));
+            sessionStorage.setItem('shipId', selectedShip);
+            
+            // 跳转到游戏主界面
+            window.location.href = 'game.html';
+        }
+
+        // 添加键盘快捷键支持
+        document.addEventListener('keydown', (e) => {
+            if (e.key >= '1' && e.key <= '4') {
+                selectShip(parseInt(e.key));
+            } else if (e.key === 'Enter' && selectedShip) {
+                startGame();
+            }
+        });
+    </script>
+</body>
+</html>
