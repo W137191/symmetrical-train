@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多格尔沙洲海战 1915 · 一战战术海战兵棋 Demo</title>
+<style>
+/* ============================================================
+   视觉红线：无 3D / 无阴影（仅选中态）/ 无渐变 / 无大圆角 / 无毛玻璃 / 无复杂动画
+   ============================================================ */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width:100%; height:100%; overflow:hidden; }
+body {
+  background:#0A192F;
+  color:#CBD9E8;
+  font-family: Consolas, Menlo, "Courier New", monospace;
+  font-size:12px;
+}
+#app { display:flex; flex-direction:column; height:100vh; }
+
+/* 顶栏 */
+#topbar {
+  height:38px; flex:0 0 38px;
+  display:flex; align-items:center; gap:14px;
+  padding:0 12px;
+  border-bottom:1px solid #173A5E;
+  background:#0C1B31;
+}
+#topbar .title { color:#E8F0F8; font-weight:bold; letter-spacing:1px; }
+#topbar .sub { color:#5C82A8; }
+.btn {
+  background:transparent; color:#9FC0E0;
+  border:1px solid #173A5E; border-radius:0;
+  padding:4px 10px; font:inherit; cursor:pointer;
+}
+.btn:hover { background:#12243C; color:#FFFFFF; }
+.btn.on { background:#173A5E; color:#FFFFFF; }
+.spacer { flex:1; }
+
+/* 主体：左侧棋盘 + 右侧固定侧栏 */
+#main { flex:1; min-height:0; display:flex; }
+#mapViewport { flex:1; min-width:0; overflow:auto; position:relative; }
+#board { position:relative; }
+#grid { position:absolute; left:0; top:0; pointer-events:none; }
+.coord { position:absolute; color:#6E93B8; font-size:11px; pointer-events:none; }
+#counters { position:absolute; left:0; top:0; right:0; bottom:0; }
+
+/* 算子 Counter：64x36 纯白，1px 深灰边 */
+.counter {
+  position:absolute; width:64px; height:36px;
+  background:#FFFFFF; border:1px solid #37424D; border-radius:0;
+  color:#111111; cursor:grab; user-select:none;
+  display:flex; flex-direction:column; align-items:center;
+  line-height:1; text-align:center;
+}
+.counter.selected { box-shadow:0 0 0 2px #FFFFFF; } /* 唯一允许的阴影：选中态 */
+.counter .stripe { width:100%; height:4px; flex:0 0 4px; }
+.counter .ln-type { height:10px; line-height:10px; font-size:10px; font-weight:bold; width:100%; }
+.counter .ln-stat { height:11px; line-height:11px; font-size:12px; font-family:Consolas,Menlo,"Courier New",monospace; width:100%; }
+.counter .ln-name { height:9px; line-height:9px; font-size:10px; width:100%; overflow:hidden; white-space:nowrap; }
+/* 航向指示器：算子正上方、宽高为 0 的 CSS 三角形，绕自身旋转指向航向 */
+.counter .heading {
+  position:absolute; left:50%; top:-10px; margin-left:-6px;
+  width:12px; height:10px; pointer-events:none;
+}
+.counter .heading i {
+  display:block; width:0; height:0; margin-left:2px;
+  border-top:5px solid transparent;
+  border-bottom:5px solid transparent;
+  border-left:8px solid #FFEB3B;
+}
+
+/* 侧栏 250px */
+#sidebar {
+  flex:0 0 250px; width:250px;
+  background:#1E252D; border-left:1px solid #173A5E;
+  padding:10px; overflow:auto;
+}
+#sidebar h2 { font-size:12px; color:#8FB4D8; margin-bottom:8px; font-weight:bold; }
+#sidebar table { width:100%; border-collapse:collapse; font-size:12px; }
+#sidebar td { border:1px solid #2C3A48; padding:4px 6px; }
+#sidebar td.k { color:#6E93B8; width:76px; }
+#sidebar td.v { color:#E8F0F8; }
+#sidebar .empty { color:#5C7085; line-height:18px; }
+#sidebar .hint { margin-top:10px; color:#5C7085; font-size:11px; line-height:16px; }
+
+/* 底部日志 80px，黑底绿字 */
+#logbar {
+  flex:0 0 80px; height:80px;
+  background:#000000; color:#33FF66;
+  border-top:1px solid #173A5E;
+  padding:5px 10px; overflow-y:auto;
+  font-size:12px; line-height:16px;
+}
+#logbar .t { color:#1E8F3C; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar">
+    <span class="title">多格尔沙洲海战 1915</span>
+    <span class="sub">一战战术级海战兵棋 · 单机 Demo</span>
+    <span class="spacer"></span>
+    <button class="btn" id="aiBtn" type="button">AI 模式：关</button>
+    <span class="sub">拖拽算子移动 · 点击查看详情</span>
+  </div>
+  <div id="main">
+    <div id="mapViewport">
+      <div id="board">
+        <svg id="grid" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div id="counters"></div>
+      </div>
+    </div>
+    <aside id="sidebar">
+      <h2>舰船数据 / SHIP DATA</h2>
+      <div id="detail" class="empty">未选中算子。<br>点击棋盘上的白色算子查看详情。</div>
+      <div class="hint">颜色条：红=英国 / 深灰=德国<br>第二行为 航速-火力-装甲<br>黄色三角为当前航向</div>
+    </aside>
+  </div>
+  <div id="logbar"></div>
+</div>
+<script>
+(function(){
+'use strict';
+
+/* ================= 基础常量 ================= */
+const COLS=16, ROWS=15;      // A-P 共 16 列，1-15 共 15 行
+const HEX_R=34;              // 平顶六边形外接圆半径
+const COL_STEP=1.5*HEX_R;    // 平顶：相邻列水平间距 = 1.5R
+const ROW_STEP=Math.sqrt(3)*HEX_R; // 相邻行垂直间距 = √3R
+const OX=46, OY=46;          // 棋盘原点（为坐标标签留边）
+const CW=64, CH=36;          // 算子尺寸
+
+/* ================= 剧本数据：多格尔沙洲海战 1915 =================
+   q: 列 0..15 (A..P)；r: 行 1..15；heading: 0/60/120/180/240/300
+   英国在左、德国在右，双方初始航向均向右 0°（德军向东撤退、英军追击） */
+const SCENARIO=[
+  // 英国舰队
+  {id:'lion',           name:'狮号',       type:'BC', faction:'UK', q:2,  r:5,  heading:0, stats:{speed:27,firepower:8,armor:9}},
+  {id:'tiger',          name:'虎号',       type:'BC', faction:'UK', q:2,  r:7,  heading:0, stats:{speed:29,firepower:8,armor:9}},
+  {id:'princess-royal', name:'长公主号',   type:'BC', faction:'UK', q:2,  r:9,  heading:0, stats:{speed:28,firepower:8,armor:9}},
+  {id:'aurora',         name:'奥罗拉号',   type:'CL', faction:'UK', q:3,  r:11, heading:0, stats:{speed:29,firepower:4,armor:4}},
+  {id:'attack',         name:'攻击号',     type:'DD', faction:'UK', q:4,  r:3,  heading:0, stats:{speed:31,firepower:2,armor:1}},
+  {id:'defender',       name:'捍卫号',     type:'DD', faction:'UK', q:4,  r:13, heading:0, stats:{speed:31,firepower:2,armor:1}},
+  // 德国舰队
+  {id:'seydlitz',    name:'塞德利茨号', type:'BC', faction:'DE', q:13, r:5,  heading:0, stats:{speed:26,firepower:8,armor:10}},
+  {id:'moltke',      name:'毛奇号',     type:'BC', faction:'DE', q:13, r:7,  heading:0, stats:{speed:28,firepower:7,armor:9}},
+  {id:'derfflinger', name:'得弗林格号', type:'BC', faction:'DE', q:13, r:9,  heading:0, stats:{speed:27,firepower:8,armor:9}},
+  {id:'blucher',     name:'布吕歇尔号', type:'CA', faction:'DE', q:12, r:11, heading:0, stats:{speed:12,firepower:5,armor:6}}, // 最慢
+  {id:'v5',          name:'V5',         type:'DD', faction:'DE', q:11, r:3,  heading:0, stats:{speed:32,firepower:2,armor:1}},
+  {id:'g12',         name:'G12',        type:'DD', faction:'DE', q:11, r:13, heading:0, stats:{speed:32,firepower:2,armor:1}}
+];
+
+/* ================= DOM 引用与运行时状态 ================= */
+const board=document.getElementById('board');
+const grid=document.getElementById('grid');
+const countersEl=document.getElementById('counters');
+const detail=document.getElementById('detail');
+const logbar=document.getElementById('logbar');
+const aiBtn=document.getElementById('aiBtn');
+const ships=[];
+let selected=null;
+let drag=null;
+
+/* ================= 平顶六角网格（odd-q 偏移坐标） =================
+   x = OX + 1.5R*q
+   y = OY + √3R*((r-1) + 0.5*(q&1))
+   r 采用 1..15 的显示行号；奇数列整体下移半格，使棋盘保持矩形。 */
+function hexCenter(q,r){
+  return {x:OX+COL_STEP*q, y:OY+ROW_STEP*((r-1)+0.5*(q&1))};
+}
+function coordName(q,r){ return String.fromCharCode(65+q)+''+r; }
+function factionTag(f){ return f==='UK'?'[英]':'[德]'; }
+function factionName(f){ return f==='UK'?'英国':'德国'; }
+function setElPos(el,x,y){ el.style.left=x+'px'; el.style.top=y+'px'; }
+
+/* 生成 SVG 网格底图与 A-P / 1-15 坐标标签 */
+function buildBoard(){
+  const w=OX+COL_STEP*(COLS-1)+HEX_R+30;
+  const h=OY+ROW_STEP*((ROWS-1)+0.5)+HEX_R*Math.sqrt(3)/2+30;
+  board.style.width=w+'px'; board.style.height=h+'px';
+  grid.setAttribute('width',w); grid.setAttribute('height',h);
+  grid.setAttribute('viewBox','0 0 '+w+' '+h);
+  const ns='http://www.w3.org/2000/svg';
+  const frag=document.createDocumentFragment();
+  for(let q=0;q<COLS;q++){
+    for(let r=1;r<=ROWS;r++){
+      const c=hexCenter(q,r);
+      const pts=[];
+      for(let k=0;k<6;k++){
+        const a=k*Math.PI/3; // 平顶：顶点位于 0/60/120/180/240/300 度
+        pts.push((c.x+HEX_R*Math.cos(a)).toFixed(2)+','+(c.y+HEX_R*Math.sin(a)).toFixed(2));
+      }
+      const p=document.createElementNS(ns,'polygon');
+      p.setAttribute('points',pts.join(' '));
+      p.setAttribute('fill','none');
+      p.setAttribute('stroke','rgba(23, 58, 94, 0.5)');
+      p.setAttribute('stroke-width','1');
+      frag.appendChild(p);
+    }
+  }
+  grid.appendChild(frag);
+  for(let q=0;q<COLS;q++){
+    const c=hexCenter(q,1);
+    const d=document.createElement('div');
+    d.className='coord'; d.textContent=String.fromCharCode(65+q);
+    d.style.left=(c.x-4)+'px'; d.style.top='2px';
+    board.insertBefore(d,countersEl);
+  }
+  for(let r=1;r<=ROWS;r++){
+    const c=hexCenter(0,r);
+    const d=document.createElement('div');
+    d.className='coord'; d.textContent=String(r);
+    d.style.left='1px'; d.style.top=(c.y-7)+'px';
+    board.insertBefore(d,countersEl);
+  }
+}
+
+/* 依据剧本生成算子 DOM */
+function buildShips(){
+  SCENARIO.forEach(function(data){
+    const ship=Object.assign({},data,{stats:Object.assign({},data.stats)});
+    const el=document.createElement('div');
+    el.className='counter';
+    el.dataset.id=ship.id;
+    el.innerHTML=
+      '<div class="heading"><i></i></div>'+
+      '<div class="stripe" style="background:'+(ship.faction==='UK'?'#D32F2F':'#424242')+'"></div>'+
+      '<div class="ln-type">'+ship.type+'</div>'+
+      '<div class="ln-stat">'+ship.stats.speed+'-'+ship.stats.firepower+'-'+ship.stats.armor+'</div>'+
+      '<div class="ln-name">'+ship.name+'</div>';
+    el.querySelector('.heading').style.transform='rotate('+ship.heading+'deg)';
+    const c=hexCenter(ship.q,ship.r);
+    setElPos(el,c.x-CW/2,c.y-CH/2);
+    el.addEventListener('mousedown',function(e){onDown(e,ship);});
+    countersEl.appendChild(el);
+    ship.el=el;
+    ships.push(ship);
+  });
+}
+
+/* ================= 日志 ================= */
+function log(msg){
+  const d=document.createElement('div');
+  const now=new Date();
+  const p=function(n){return String(n).padStart(2,'0');};
+  d.innerHTML='<span class="t">['+p(now.getHours())+':'+p(now.getMinutes())+':'+p(now.getSeconds())+']</span> '+msg;
+  logbar.appendChild(d);
+  while(logbar.childElementCount>100) logbar.removeChild(logbar.firstChild);
+  logbar.scrollTop=logbar.scrollHeight;
+}
+
+/* ================= 选中与侧栏 ================= */
+function selectShip(ship){
+  ships.forEach(function(s){s.el.classList.remove('selected');});
+  selected=ship;
+  ship.el.classList.add('selected');
+  updateDetail(ship);
+  log('你选中了 '+factionTag(ship.faction)+' '+ship.name);
+}
+function clearSelection(){
+  ships.forEach(function(s){s.el.classList.remove('selected');});
+  selected=null;
+  detail.className='empty';
+  detail.innerHTML='未选中算子。<br>点击棋盘上的白色算子查看详情。';
+}
+function updateDetail(ship){
+  const typeName={BC:'战列巡洋舰',CL:'轻巡洋舰',CA:'装甲巡洋舰',DD:'驱逐舰'}[ship.type]||ship.type;
+  detail.className='';
+  detail.innerHTML=
+    '<table>'+
+    '<tr><td class="k">舰名</td><td class="v">'+ship.name+'</td></tr>'+
+    '<tr><td class="k">阵营</td><td class="v">'+factionName(ship.faction)+'</td></tr>'+
+    '<tr><td class="k">舰种</td><td class="v">'+ship.type+' · '+typeName+'</td></tr>'+
+    '<tr><td class="k">航速</td><td class="v">'+ship.stats.speed+' 节</td></tr>'+
+    '<tr><td class="k">火力</td><td class="v">'+ship.stats.firepower+'</td></tr>'+
+    '<tr><td class="k">装甲</td><td class="v">'+ship.stats.armor+'</td></tr>'+
+    '<tr><td class="k">坐标</td><td class="v">'+coordName(ship.q,ship.r)+'</td></tr>'+
+    '<tr><td class="k">航向</td><td class="v">'+ship.heading+'°</td></tr>'+
+    '</table>';
+}
+
+/* ================= 拖拽 + 吸附 + 航向计算 ================= */
+function onDown(e,ship){
+  if(e.button!==0) return;
+  e.preventDefault();
+  selectShip(ship);
+  const rect=board.getBoundingClientRect();
+  const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+  const c=hexCenter(ship.q,ship.r);
+  drag={ship:ship, ox:mx-c.x, oy:my-c.y}; // 保持抓取点相对算子中心的偏移
+  ship.el.style.zIndex='50';
+  document.addEventListener('mousemove',onMove);
+  document.addEventListener('mouseup',onUp);
+}
+function onMove(e){
+  if(!drag) return;
+  const rect=board.getBoundingClientRect();
+  const cx=e.clientX-rect.left-drag.ox;
+  const cy=e.clientY-rect.top-drag.oy;
+  setElPos(drag.ship.el,cx-CW/2,cy-CH/2);
+}
+function onUp(e){
+  if(!drag) return;
+  document.removeEventListener('mousemove',onMove);
+  document.removeEventListener('mouseup',onUp);
+  const ship=drag.ship;
+  const rect=board.getBoundingClientRect();
+  const cx=e.clientX-rect.left-drag.ox;
+  const cy=e.clientY-rect.top-drag.oy;
+  drag=null;
+  const t=snapToHex(cx,cy);
+  const oldC=hexCenter(ship.q,ship.r);
+  const newC=hexCenter(t.q,t.r);
+  let heading=ship.heading;
+  const dx=newC.x-oldC.x, dy=newC.y-oldC.y;
+  if(Math.abs(dx)+Math.abs(dy)>0.5){
+    let ang=Math.atan2(dy,dx)*180/Math.PI; // 屏幕坐标 y 向下，角度顺时针增大
+    if(ang<0) ang+=360;
+    // 平顶六边形：把实际位移方向量化到 0/60/120/180/240/300 六档
+    heading=(Math.round(ang/60)*60)%360;
+  }
+  ship.q=t.q; ship.r=t.r; ship.heading=heading;
+  setElPos(ship.el,newC.x-CW/2,newC.y-CH/2);
+  ship.el.querySelector('.heading').style.transform='rotate('+heading+'deg)';
+  ship.el.style.zIndex='';
+  updateDetail(ship);
+  log(factionTag(ship.faction)+' '+ship.name+' 移动至坐标 '+coordName(ship.q,ship.r)+'，航向变更为 '+heading+'°');
+}
+/* 松手时吸附到最近的六角格中心：先估算列，再在相邻列中取距离最小者 */
+function snapToHex(x,y){
+  let best=null, bestD=Infinity;
+  const q0=Math.round((x-OX)/COL_STEP);
+  for(let q=q0-1;q<=q0+1;q++){
+    if(q<0||q>=COLS) continue;
+    let ri=Math.round((y-OY)/ROW_STEP-0.5*(q&1));
+    ri=Math.max(0,Math.min(ROWS-1,ri));
+    const c=hexCenter(q,ri+1);
+    const d=(c.x-x)*(c.x-x)+(c.y-y)*(c.y-y);
+    if(d<bestD){bestD=d;best={q:q,r:ri+1};}
+  }
+  return best||{q:Math.max(0,Math.min(COLS-1,q0)),r:1};
+}
+
+/* ================= AI 战术框架（预留接口，不实现完整 AI） =================
+   一战教条：1) 保持舰队阵型（单纵阵）
+             2) 试图抢 T 字头（横向穿过敌方航线）
+             3) 躲避鱼雷
+   planPhase() 返回意图计划；TODO 处为后续接入寻路与执行的位置。 */
+class AIDirector{
+  constructor(game){
+    this.game=game;
+    this.enabled=false;
+    this.doctrine={formation:1.0,crossTheT:0.8,avoidTorpedo:0.9};
+  }
+  planPhase(){
+    if(!this.enabled) return {orders:[],notes:['AI 模式未开启']};
+    const own=this.game.ships.filter(function(s){return s.faction==='DE';});
+    const enemies=this.game.ships.filter(function(s){return s.faction==='UK';});
+    const plan={orders:[],notes:[]};
+    this.maintainFormation(own,plan);
+    this.seekCrossTheT(own,enemies,plan);
+    this.avoidTorpedoes(own,enemies,plan);
+    // TODO: 调用 evaluateCell() 为每艘己方舰船打分排序，生成 orders（目标 q/r 与 heading），再交由移动系统执行
+    return plan;
+  }
+  maintainFormation(own,plan){
+    const anchor=own.find(function(s){return s.type==='BC';})||own[0];
+    plan.notes.push('保持单纵阵：以 '+(anchor?anchor.name:'旗舰')+' 为基准对齐队列');
+    // TODO: 沿旗舰航向按固定间距推算各舰阵位
+  }
+  seekCrossTheT(own,enemies,plan){
+    const e=enemies[0];
+    plan.notes.push(e?('抢 T 字头：评估横向切入 '+factionTag(e.faction)+e.name+' 的航线'):'抢 T 字头：暂无目标');
+    // TODO: 预测敌舰下一回合位置，寻找垂直于其航向的插入点
+  }
+  avoidTorpedoes(own,enemies,plan){
+    const threats=enemies.filter(function(s){return s.type==='DD';});
+    plan.notes.push('躲避鱼雷：监控 '+threats.length+' 艘敌方驱逐舰的射界');
+    // TODO: 对 DD 鱼雷射界内的格子施加惩罚权重，寻路时绕开
+  }
+  evaluateCell(ship,q,r){
+    // TODO: 综合三条教条权重给候选格打分，分数越高越优先
+    return 0;
+  }
+}
+const ai=new AIDirector({ships:ships});
+aiBtn.addEventListener('click',function(){
+  ai.enabled=!ai.enabled;
+  aiBtn.textContent='AI 模式：'+(ai.enabled?'开':'关');
+  aiBtn.classList.toggle('on',ai.enabled);
+  log('AI 模式已'+(ai.enabled?'开启':'关闭'));
+  if(ai.enabled){
+    const plan=ai.planPhase();
+    log('AI planPhase()（框架）：'+plan.notes.join(' / '));
+  }
+});
+
+/* ================= 初始化 ================= */
+board.addEventListener('click',function(e){
+  if(e.target===board||e.target===countersEl||e.target===grid) clearSelection();
+});
+buildBoard();
+buildShips();
+log('系统就绪：多格尔沙洲海战 1915，双方各 6 艘，共 12 个算子。');
+log('操作：点击选中 → 拖拽至目标六角格 → 自动吸附并更新航向。');
+})();
+</script>
+</body>
+</html>
