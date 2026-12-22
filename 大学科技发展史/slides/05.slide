@@ -1,0 +1,50 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFF9F2', padding: 60, position: 'relative' }}>
+  <Box style={{ position: 'relative', width: '100%', height: 560, flexDirection: 'column' }}>
+    <Box style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+      <Box>
+        <Text style={{ fontSize: 15, color: '#F26B4E', fontWeight: 'bold', letterSpacing: 2 }}>02 · 科学革命</Text>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#1B2A44', marginTop: 8 }}>科学革命的摇篮</Text>
+      </Box>
+      <Text style={{ fontSize: 15, color: '#9AA6B8' }}>16 — 18 世纪</Text>
+    </Box>
+    <Box style={{ width: '100%', height: 2, background: '#2E5AAC', marginTop: 16 }} />
+
+    <Box style={{ flexDirection: 'row', gap: 28, marginTop: 20 }}>
+      <Box style={{ width: 330, height: 300, borderRadius: 20, overflow: 'hidden', background: '#EEF3FB' }}>
+        <Image src="assets/scene_revolution.jpg" style={{ width: 330, height: 300, objectFit: 'cover', objectPosition: 'center' }} />
+      </Box>
+      <Box style={{ width: 750, flexDirection: 'column', gap: 14 }}>
+        {[
+          { n: '哥白尼', t: '日心说', d: '《天体运行论》动摇地心说，重新摆放了人类在宇宙中的位置。' },
+          { n: '伽利略', t: '望远镜观测', d: '用实验与观测取代权威，木星卫星与落体实验打开近代物理大门。' },
+          { n: '牛顿', t: '经典力学', d: '《自然哲学的数学原理》统一天地运动，剑桥成为科学中枢。' },
+        ].map((it, i) => (
+          <Box key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 20, background: '#FFFFFF', borderRadius: 14, padding: 18, borderLeft: '5px solid ' + (i === 2 ? '#F26B4E' : '#2E5AAC') }}>
+            <Box style={{ width: 120, height: 44, borderRadius: 22, background: i === 2 ? '#FFF0E8' : '#EEF3FB', justifyContent: 'center', alignItems: 'center' }}>
+              <Text style={{ fontSize: 18, fontWeight: 'bold', color: i === 2 ? '#F26B4E' : '#2E5AAC' }}>{it.n}</Text>
+            </Box>
+            <Box style={{ flex: 1 }}>
+              <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#1B2A44' }}>{it.t}</Text>
+              <Text style={{ fontSize: 16, color: '#3E4E68', lineHeight: 1.5, marginTop: 3 }}>{it.d}</Text>
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+
+    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 20, background: '#EEF3FB', borderRadius: 12, padding: 14, paddingLeft: 20, borderLeft: '5px solid #2E5AAC' }}>
+      <Text style={{ fontSize: 18, color: '#1B2A44' }}>
+        <span style={{ fontWeight: 'bold', color: '#2E5AAC' }}>关键转变：</span>大学从"保存知识"转向"生产知识"，实验与数学成为通用语言。
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', right: 56, bottom: 66, width: 92, height: 74, borderRadius: 14, overflow: 'hidden', border: '2px solid #FFD23F', background: '#FFFFFF' }}>
+    <Image src="assets/mascot_purple.jpg" style={{ width: 92, height: 74, objectFit: 'cover', objectPosition: 'center 38%' }} />
+  </Box>
+  <Box style={{ position: 'absolute', left: 60, bottom: 26, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <Box style={{ width: 16, height: 16, borderRadius: 8, background: '#FFD23F' }} />
+    <Text style={{ fontSize: 14, color: '#9AA6B8' }}>02 科学革命 · 科学革命的摇篮</Text>
+  </Box>
+  <Text style={{ position: 'absolute', right: 60, bottom: 26, fontSize: 14, color: '#9AA6B8' }}>05 / 15</Text>
+</Slide>

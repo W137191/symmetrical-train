@@ -1,0 +1,23 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFF9F2', padding: 60, position: 'relative', overflow: 'hidden' }}>
+  <Box style={{ position: 'absolute', top: 0, left: 0, width: 1280, height: 720, background: 'linear-gradient(120deg, #FFF9F2 0%, #FFF3DF 100%)', zIndex: 0 }} />
+  <Box style={{ position: 'absolute', top: -130, right: -70, width: 640, height: 640, borderRadius: 320, background: '#FFE7A3', opacity: 0.5, zIndex: 0 }} />
+  <Box style={{ position: 'absolute', bottom: -180, left: -140, width: 480, height: 480, borderRadius: 240, background: '#D9E5F8', opacity: 0.7, zIndex: 0 }} />
+
+  <Box style={{ position: 'absolute', right: 60, top: 58, width: 520, height: 604, borderRadius: 36, background: '#FFFFFF', boxShadow: '0 24px 70px rgba(30,51,88,0.14)', overflow: 'hidden', zIndex: 1 }}>
+    <Image src="assets/mascot_cover.jpg" style={{ width: 520, height: 604, objectFit: 'cover', objectPosition: 'center 24%' }} />
+  </Box>
+
+  <Box style={{ position: 'relative', zIndex: 2, width: 620, height: 600, flexDirection: 'column', justifyContent: 'center' }}>
+    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Box style={{ width: 28, height: 28, borderRadius: 14, background: '#F26B4E' }} />
+      <Text style={{ fontSize: 18, color: '#F26B4E', fontWeight: 'bold', letterSpacing: 2 }}>奶娃开讲 · 科技史第一弹</Text>
+    </Box>
+    <Text style={{ fontSize: 78, fontWeight: 'bold', color: '#1B2A44', lineHeight: 1.14, marginTop: 26 }}>大学科技<br />发展史</Text>
+    <Box style={{ width: 128, height: 5, background: '#2E5AAC', borderRadius: 3, marginTop: 26 }} />
+    <Text style={{ fontSize: 22, color: '#3E4E68', lineHeight: 1.65, marginTop: 26 }}>从古代书院到智能时代<br />一只奶娃，陪你穿越千年学府的科技现场</Text>
+    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 44 }}>
+      <Box style={{ width: 10, height: 10, borderRadius: 5, background: '#2E5AAC' }} />
+      <Text style={{ fontSize: 16, color: '#7A869C', letterSpacing: 1 }}>公元前 4 世纪 — 未来</Text>
+    </Box>
+  </Box>
+</Slide>

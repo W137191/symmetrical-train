@@ -1,0 +1,46 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFF9F2', padding: 60, position: 'relative' }}>
+  <Box style={{ position: 'relative', width: '100%', height: 560, flexDirection: 'column' }}>
+    <Box style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+      <Box>
+        <Text style={{ fontSize: 15, color: '#F26B4E', fontWeight: 'bold', letterSpacing: 2 }}>03 · 信息时代</Text>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#1B2A44', marginTop: 8 }}>从计算机到互联网</Text>
+      </Box>
+      <Text style={{ fontSize: 15, color: '#9AA6B8' }}>1936 — 1989</Text>
+    </Box>
+    <Box style={{ width: '100%', height: 2, background: '#2E5AAC', marginTop: 16 }} />
+
+    <Box style={{ flexDirection: 'row', gap: 30, marginTop: 22, height: 322 }}>
+      <Box style={{ width: 440, height: 322, borderRadius: 20, overflow: 'hidden' }}>
+        <Image src="assets/scene_info.jpg" style={{ width: 440, height: 322, objectFit: 'cover', objectPosition: 'center' }} />
+      </Box>
+      <Box style={{ width: 660, flexDirection: 'column', gap: 13 }}>
+        {[
+          { y: '1936', t: '图灵机', d: '剑桥，通用计算的理论模型诞生。' },
+          { y: '1946', t: 'ENIAC', d: '宾夕法尼亚大学，第一台通用电子计算机。' },
+          { y: '1969', t: 'ARPANET', d: 'UCLA 首个节点，互联网雏形连通。' },
+          { y: '1989', t: '万维网', d: 'CERN 提出 WWW，信息世界被重新组织。' },
+        ].map((it, i) => (
+          <Box key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, background: '#FFFFFF', borderRadius: 12, padding: 13, paddingLeft: 18, borderLeft: '4px solid ' + (i === 3 ? '#F26B4E' : '#2E5AAC') }}>
+            <Text style={{ fontSize: 19, fontWeight: 'bold', color: i === 3 ? '#F26B4E' : '#2E5AAC', width: 66 }}>{it.y}</Text>
+            <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1B2A44', width: 120 }}>{it.t}</Text>
+            <Text style={{ fontSize: 16, color: '#3E4E68', lineHeight: 1.45, flex: 1 }}>{it.d}</Text>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+
+    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 20, background: '#1E3358', borderRadius: 12, padding: 14, paddingLeft: 20 }}>
+      <Text style={{ fontSize: 15, color: '#FFD23F', fontWeight: 'bold' }}>奶娃说</Text>
+      <Text style={{ fontSize: 18, color: '#FFFFFF' }}>互联网的第一个节点在大学，第一个网页也在大学——数字世界是校园里长出来的。</Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', right: 56, bottom: 66, width: 92, height: 74, borderRadius: 14, overflow: 'hidden', border: '2px solid #FFD23F', background: '#FFFFFF' }}>
+    <Image src="assets/mascot_guide.jpg" style={{ width: 92, height: 74, objectFit: 'cover', objectPosition: 'center 40%' }} />
+  </Box>
+  <Box style={{ position: 'absolute', left: 60, bottom: 26, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <Box style={{ width: 16, height: 16, borderRadius: 8, background: '#FFD23F' }} />
+    <Text style={{ fontSize: 14, color: '#9AA6B8' }}>03 信息时代 · 从计算机到互联网</Text>
+  </Box>
+  <Text style={{ position: 'absolute', right: 60, bottom: 26, fontSize: 14, color: '#9AA6B8' }}>10 / 15</Text>
+</Slide>

@@ -1,0 +1,48 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFF9F2', padding: 60, position: 'relative' }}>
+  <Box style={{ position: 'relative', width: '100%', height: 560, flexDirection: 'column' }}>
+    <Box style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+      <Box>
+        <Text style={{ fontSize: 15, color: '#F26B4E', fontWeight: 'bold', letterSpacing: 2 }}>02 · 工业与电气</Text>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#1B2A44', marginTop: 8 }}>工科大学的崛起</Text>
+      </Box>
+      <Text style={{ fontSize: 15, color: '#9AA6B8' }}>19 世纪</Text>
+    </Box>
+    <Box style={{ width: '100%', height: 2, background: '#2E5AAC', marginTop: 16 }} />
+
+    <Box style={{ flexDirection: 'row', gap: 26, marginTop: 24, height: 330 }}>
+      <Box style={{ width: 320, height: 330, borderRadius: 20, overflow: 'hidden' }}>
+        <Image src="assets/scene_industry.jpg" style={{ width: 320, height: 330, objectFit: 'cover', objectPosition: 'center' }} />
+      </Box>
+      <Box style={{ width: 790, height: 330, position: 'relative', paddingTop: 12 }}>
+        <Box style={{ position: 'absolute', left: 48, top: 22, width: 690, height: 3, background: '#D6E0F0' }} />
+        {[
+          { x: 10, y: '1861', t: '麻省理工', d: 'MIT 建校，工程教育与科学研究结合。' },
+          { x: 215, y: '1870s', t: '德国模式', d: '研究型大学兴起，研究生院与实验室制度化。' },
+          { x: 420, y: '1895', t: '北洋大学堂', d: '中国第一所现代大学，工科先行。' },
+          { x: 625, y: '1898', t: '京师大学堂', d: '北京大学前身，现代高等教育起步。' },
+        ].map((it, i) => (
+          <Box key={i} style={{ position: 'absolute', left: it.x, top: 12, width: 165, flexDirection: 'column', alignItems: 'center' }}>
+            <Box style={{ width: 20, height: 20, borderRadius: 10, background: i === 3 ? '#F26B4E' : '#2E5AAC', border: '3px solid #FFF9F2', marginBottom: 12 }} />
+            <Text style={{ fontSize: 17, fontWeight: 'bold', color: i === 3 ? '#F26B4E' : '#2E5AAC' }}>{it.y}</Text>
+            <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#1B2A44', marginTop: 6 }}>{it.t}</Text>
+            <Text style={{ fontSize: 14, color: '#3E4E68', lineHeight: 1.45, marginTop: 8 }}>{it.d}</Text>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+
+    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 18, background: '#1E3358', borderRadius: 12, padding: 14, paddingLeft: 20 }}>
+      <Text style={{ fontSize: 15, color: '#FFD23F', fontWeight: 'bold' }}>奶娃说</Text>
+      <Text style={{ fontSize: 18, color: '#FFFFFF' }}>蒸汽机轰鸣的背后，是一批把"动手做"写进课表的大学——工程师从此有了学位。</Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', right: 56, bottom: 66, width: 92, height: 74, borderRadius: 14, overflow: 'hidden', border: '2px solid #FFD23F', background: '#FFFFFF' }}>
+    <Image src="assets/mascot_guide.jpg" style={{ width: 92, height: 74, objectFit: 'cover', objectPosition: 'center 40%' }} />
+  </Box>
+  <Box style={{ position: 'absolute', left: 60, bottom: 26, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <Box style={{ width: 16, height: 16, borderRadius: 8, background: '#FFD23F' }} />
+    <Text style={{ fontSize: 14, color: '#9AA6B8' }}>02 工业与电气 · 工科大学的崛起</Text>
+  </Box>
+  <Text style={{ position: 'absolute', right: 60, bottom: 26, fontSize: 14, color: '#9AA6B8' }}>07 / 15</Text>
+</Slide>

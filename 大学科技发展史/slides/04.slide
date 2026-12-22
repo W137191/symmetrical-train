@@ -1,0 +1,47 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFF9F2', padding: 60, position: 'relative' }}>
+  <Box style={{ position: 'relative', width: '100%', height: 560, flexDirection: 'column' }}>
+    <Box style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+      <Box>
+        <Text style={{ fontSize: 15, color: '#F26B4E', fontWeight: 'bold', letterSpacing: 2 }}>01 · 古典萌芽</Text>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#1B2A44', marginTop: 8 }}>知识圣地的起源</Text>
+      </Box>
+      <Text style={{ fontSize: 15, color: '#9AA6B8' }}>公元前 4 世纪 — 公元 11 世纪</Text>
+    </Box>
+    <Box style={{ width: '100%', height: 2, background: '#2E5AAC', marginTop: 16 }} />
+
+    <Box style={{ flexDirection: 'row', gap: 32, marginTop: 24, height: 348 }}>
+      <Box style={{ width: 400, height: 348, borderRadius: 20, overflow: 'hidden', background: '#EEF3FB' }}>
+        <Image src="assets/scene_ancient.jpg" style={{ width: 400, height: 348, objectFit: 'cover', objectPosition: 'center 30%' }} />
+      </Box>
+      <Box style={{ width: 660, height: 348, flexDirection: 'column', gap: 16 }}>
+        {[
+          { y: '前 387', t: '柏拉图学园', d: '雅典的 Akademia，西方高等学府雏形，数学与哲学在此体系化。' },
+          { y: '汉—唐', t: '太学与书院', d: '中国官学与民间书院并立，天文、历算、医学经典代代相传。' },
+          { y: '1088', t: '博洛尼亚大学', d: '公认最古老大学，法学与医学教育发端，学位制度成型。' },
+        ].map((it, i) => (
+          <Box key={i} style={{ flexDirection: 'row', gap: 18, alignItems: 'flex-start', background: '#FFFFFF', borderRadius: 14, padding: 16, borderLeft: '4px solid ' + (i === 2 ? '#F26B4E' : '#2E5AAC') }}>
+            <Text style={{ fontSize: 20, fontWeight: 'bold', color: i === 2 ? '#F26B4E' : '#2E5AAC', width: 84 }}>{it.y}</Text>
+            <Box style={{ flex: 1 }}>
+              <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#1B2A44' }}>{it.t}</Text>
+              <Text style={{ fontSize: 17, color: '#3E4E68', lineHeight: 1.5, marginTop: 4 }}>{it.d}</Text>
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+
+    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 18, background: '#1E3358', borderRadius: 12, padding: 14, paddingLeft: 20 }}>
+      <Text style={{ fontSize: 15, color: '#FFD23F', fontWeight: 'bold' }}>奶娃说</Text>
+      <Text style={{ fontSize: 18, color: '#FFFFFF' }}>没有印刷术的年代，大学靠手抄与师徒相传，却已埋下"系统化求知"的种子。</Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', right: 56, bottom: 66, width: 92, height: 74, borderRadius: 14, overflow: 'hidden', border: '2px solid #FFD23F', background: '#FFFFFF' }}>
+    <Image src="assets/mascot_guide.jpg" style={{ width: 92, height: 74, objectFit: 'cover', objectPosition: 'center 40%' }} />
+  </Box>
+  <Box style={{ position: 'absolute', left: 60, bottom: 26, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <Box style={{ width: 16, height: 16, borderRadius: 8, background: '#FFD23F' }} />
+    <Text style={{ fontSize: 14, color: '#9AA6B8' }}>01 古典萌芽 · 知识圣地的起源</Text>
+  </Box>
+  <Text style={{ position: 'absolute', right: 60, bottom: 26, fontSize: 14, color: '#9AA6B8' }}>04 / 15</Text>
+</Slide>

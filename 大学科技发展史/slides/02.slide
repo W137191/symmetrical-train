@@ -1,0 +1,35 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFF9F2', padding: 60, position: 'relative' }}>
+  <Box style={{ flexDirection: 'row', width: '100%', height: 600, gap: 56 }}>
+    <Box style={{ width: 360, height: 600, flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Box>
+        <Text style={{ fontSize: 20, color: '#F26B4E', fontWeight: 'bold', letterSpacing: 3 }}>CONTENTS</Text>
+        <Text style={{ fontSize: 66, fontWeight: 'bold', color: '#1B2A44', lineHeight: 1.18, marginTop: 14 }}>五个时代<br />的旅程</Text>
+        <Box style={{ width: 110, height: 5, background: '#2E5AAC', borderRadius: 3, marginTop: 22 }} />
+        <Text style={{ fontSize: 18, color: '#7A869C', lineHeight: 1.6, marginTop: 22 }}>跟着奶娃，从书院一路逛到实验室与云端。</Text>
+      </Box>
+      <Box style={{ width: 280, height: 260, borderRadius: 24, background: '#FFFFFF', overflow: 'hidden', alignSelf: 'flex-start', boxShadow: '0 12px 40px rgba(30,51,88,0.10)' }}>
+        <Image src="assets/mascot_guide.jpg" style={{ width: 280, height: 260, objectFit: 'cover', objectPosition: 'center 42%' }} />
+      </Box>
+      <Text style={{ fontSize: 14, color: '#9AA6B8' }}>◆ 大学科技发展史 · 奶娃讲解</Text>
+    </Box>
+
+    <Box style={{ width: 684, height: 600, flexDirection: 'column', justifyContent: 'center', gap: 18 }}>
+      {[
+        { n: '01', t: '古典萌芽', d: '知识圣地的起源', p: '03 — 05' },
+        { n: '02', t: '科学革命', d: '实验与理性的胜利', p: '06 — 08' },
+        { n: '03', t: '工业与电气', d: '工科大学点亮世界', p: '09 — 11' },
+        { n: '04', t: '信息时代', d: '从计算机到互联网', p: '12 — 13' },
+        { n: '05', t: '智能未来', d: '下一个千年从这里出发', p: '14 — 15' },
+      ].map((it, i) => (
+        <Box key={i} style={{ flexDirection: 'row', alignItems: 'center', height: 98, borderBottom: '1px solid #D6E0F0', gap: 24 }}>
+          <Text style={{ fontSize: 40, fontWeight: 'bold', color: i % 2 === 0 ? '#2E5AAC' : '#F26B4E', width: 76 }}>{it.n}</Text>
+          <Box style={{ flex: 1 }}>
+            <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#1B2A44' }}>{it.t}</Text>
+            <Text style={{ fontSize: 16, color: '#7A869C', marginTop: 4 }}>{it.d}</Text>
+          </Box>
+          <Text style={{ fontSize: 16, color: '#9AA6B8' }}>{it.p}</Text>
+        </Box>
+      ))}
+    </Box>
+  </Box>
+</Slide>

@@ -1,0 +1,49 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFF9F2', padding: 60, position: 'relative' }}>
+  <Box style={{ position: 'relative', width: '100%', height: 560, flexDirection: 'column' }}>
+    <Box style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+      <Box>
+        <Text style={{ fontSize: 15, color: '#F26B4E', fontWeight: 'bold', letterSpacing: 2 }}>04 · 影响与回响</Text>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#1B2A44', marginTop: 8 }}>改变世界的里程碑</Text>
+      </Box>
+      <Text style={{ fontSize: 15, color: '#9AA6B8' }}>里程碑 → 连锁影响</Text>
+    </Box>
+    <Box style={{ width: '100%', height: 2, background: '#2E5AAC', marginTop: 16 }} />
+
+    <Box style={{ flexDirection: 'column', gap: 18, marginTop: 22 }}>
+      {[
+        { t: '阿波罗登月计划', u: 'MIT 等校提供导航与控制理论', a: '航天时代与系统工程', c: '#2E5AAC' },
+        { t: '人类基因组计划', u: '多所大学协作测序与解析', a: '生物信息学与精准医学', c: '#3FA7A0' },
+        { t: '开源与 AI 研究', u: '大学论文与开源代码主导', a: '人工智能浪潮与共创生态', c: '#F26B4E' },
+      ].map((it, i) => (
+        <Box key={i} style={{ flexDirection: 'row', alignItems: 'center', background: '#FFFFFF', borderRadius: 16, padding: 20, gap: 20, borderLeft: '6px solid ' + it.c }}>
+          <Box style={{ width: 250 }}>
+            <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#1B2A44' }}>{it.t}</Text>
+            <Text style={{ fontSize: 14, color: '#7A869C', marginTop: 6, lineHeight: 1.4 }}>{it.u}</Text>
+          </Box>
+          <Box style={{ width: 90, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Box style={{ width: 54, height: 2, background: it.c }} />
+            <Text style={{ fontSize: 24, color: it.c }}>›</Text>
+          </Box>
+          <Box style={{ flex: 1, background: '#EEF3FB', borderRadius: 12, padding: 14, paddingLeft: 20 }}>
+            <Text style={{ fontSize: 19, fontWeight: 'bold', color: it.c }}>{it.a}</Text>
+          </Box>
+          <Text style={{ fontSize: 30, fontWeight: 'bold', color: it.c, width: 44 }}>0{i + 1}</Text>
+        </Box>
+      ))}
+    </Box>
+
+    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 22, background: '#1E3358', borderRadius: 12, padding: 14, paddingLeft: 20 }}>
+      <Text style={{ fontSize: 15, color: '#FFD23F', fontWeight: 'bold' }}>奶娃说</Text>
+      <Text style={{ fontSize: 18, color: '#FFFFFF' }}>大事件不是凭空掉下来的——每一件背后，都站着一群在校园里较真的头脑。</Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', right: 56, bottom: 66, width: 92, height: 74, borderRadius: 14, overflow: 'hidden', border: '2px solid #FFD23F', background: '#FFFFFF' }}>
+    <Image src="assets/mascot_guide.jpg" style={{ width: 92, height: 74, objectFit: 'cover', objectPosition: 'center 40%' }} />
+  </Box>
+  <Box style={{ position: 'absolute', left: 60, bottom: 26, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <Box style={{ width: 16, height: 16, borderRadius: 8, background: '#FFD23F' }} />
+    <Text style={{ fontSize: 14, color: '#9AA6B8' }}>04 智能未来 · 改变世界的里程碑</Text>
+  </Box>
+  <Text style={{ position: 'absolute', right: 60, bottom: 26, fontSize: 14, color: '#9AA6B8' }}>13 / 15</Text>
+</Slide>

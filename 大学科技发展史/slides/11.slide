@@ -1,0 +1,46 @@
+<Slide style={{ width: 1280, height: 720, background: '#1E3358', padding: 60, position: 'relative', overflow: 'hidden' }}>
+  <Box style={{ position: 'absolute', top: -160, left: -100, width: 620, height: 620, borderRadius: 310, background: '#2E5AAC', opacity: 0.4 }} />
+  <Box style={{ position: 'absolute', bottom: -200, right: -120, width: 560, height: 560, borderRadius: 280, background: '#F26B4E', opacity: 0.14 }} />
+
+  <Box style={{ position: 'relative', zIndex: 2, width: '100%', height: 600, flexDirection: 'column' }}>
+    <Box style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+      <Box>
+        <Text style={{ fontSize: 15, color: '#FFD23F', fontWeight: 'bold', letterSpacing: 2 }}>HIGHLIGHT · 全篇时间线</Text>
+        <Text style={{ fontSize: 40, fontWeight: 'bold', color: '#FFFFFF', marginTop: 8 }}>穿越千年的科技坐标</Text>
+      </Box>
+      <Text style={{ fontSize: 15, color: '#8FA5C4' }}>1088 — 2022</Text>
+    </Box>
+
+    <Box style={{ position: 'relative', height: 300, marginTop: 40 }}>
+      <Box style={{ position: 'absolute', top: 66, left: 20, width: 1080, height: 4, background: 'linear-gradient(90deg, #3FA7A0 0%, #2E5AAC 55%, #F26B4E 100%)' }} />
+      {[
+        { x: 0, y: '1088', t: '博洛尼亚大学', c: '#3FA7A0' },
+        { x: 152, y: '1687', t: '牛顿《原理》', c: '#3FA7A0' },
+        { x: 304, y: '1861', t: 'MIT 建校', c: '#2E5AAC' },
+        { x: 456, y: '1946', t: 'ENIAC', c: '#2E5AAC' },
+        { x: 608, y: '1969', t: 'ARPANET', c: '#2E5AAC' },
+        { x: 760, y: '1989', t: '万维网', c: '#F26B4E' },
+        { x: 912, y: '2003', t: '人类基因组', c: '#F26B4E' },
+        { x: 1040, y: '2022', t: '生成式 AI', c: '#F26B4E' },
+      ].map((it, i) => (
+        <Box key={i} style={{ position: 'absolute', left: it.x, top: 50, width: 118, flexDirection: 'column', alignItems: 'center' }}>
+          <Box style={{ width: 34, height: 34, borderRadius: 17, background: it.c, border: '4px solid #1E3358', justifyContent: 'center', alignItems: 'center' }}>
+            <Text style={{ fontSize: 14, color: '#FFFFFF', fontWeight: 'bold' }}>{i + 1}</Text>
+          </Box>
+          <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#FFFFFF', marginTop: 14 }}>{it.y}</Text>
+          <Text style={{ fontSize: 13, color: '#B9C8DE', lineHeight: 1.4, marginTop: 6, width: 116, textAlign: 'center' }}>{it.t}</Text>
+        </Box>
+      ))}
+    </Box>
+
+    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: 22, borderRadius: 14, background: 'rgba(255,255,255,0.08)', padding: 16, paddingLeft: 24, borderLeft: '5px solid #FFD23F' }}>
+      <Text style={{ fontSize: 19, color: '#FFFFFF', lineHeight: 1.5 }}>
+        <span style={{ fontWeight: 'bold', color: '#FFD23F' }}>一条主线：</span>大学始终把"好奇"变成"方法"，再把"方法"变成改变世界的力量。
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', right: 56, bottom: 62, width: 96, height: 78, borderRadius: 14, overflow: 'hidden', border: '2px solid #FFD23F', background: '#FFFFFF' }}>
+    <Image src="assets/mascot_guide.jpg" style={{ width: 96, height: 78, objectFit: 'cover', objectPosition: 'center 40%' }} />
+  </Box>
+</Slide>

@@ -1,0 +1,53 @@
+=== boot pid=29348 ts=2026-11-16 20:57:38.604 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js create 大学科技发展史.pptx ===
+[2026-11-16 20:57:38.601] [INFO ] [pid=29348] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+=== boot pid=25140 ts=2026-11-16 20:58:16.138 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/01.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 20:58:16.136] [INFO ] [pid=25140] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 20:58:16.168] [INFO ] [pid=25140] [slide-version] fileId=sid_mwj9 version=0 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=22340 ts=2026-11-16 20:58:44.636 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/02.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 20:58:44.634] [INFO ] [pid=22340] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 20:58:44.669] [INFO ] [pid=22340] [slide-version] fileId=sid_mwj9 version=1 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=28916 ts=2026-11-16 20:58:52.018 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/03.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 20:58:52.016] [INFO ] [pid=28916] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 20:58:52.051] [INFO ] [pid=28916] [slide-version] fileId=sid_mwj9 version=2 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=25148 ts=2026-11-16 20:59:15.784 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/04.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 20:59:15.782] [INFO ] [pid=25148] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 20:59:15.818] [INFO ] [pid=25148] [slide-version] fileId=sid_mwj9 version=3 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=44768 ts=2026-11-16 20:59:44.104 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/05.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 20:59:44.101] [INFO ] [pid=44768] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 20:59:44.137] [INFO ] [pid=44768] [slide-version] fileId=sid_mwj9 version=4 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=43504 ts=2026-11-16 20:59:51.691 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/06.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 20:59:51.688] [INFO ] [pid=43504] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 20:59:51.723] [INFO ] [pid=43504] [slide-version] fileId=sid_mwj9 version=5 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=39364 ts=2026-11-16 21:00:22.397 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/07.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:00:22.395] [INFO ] [pid=39364] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:00:22.431] [INFO ] [pid=39364] [slide-version] fileId=sid_mwj9 version=6 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=29092 ts=2026-11-16 21:00:31.269 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/08.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:00:31.266] [INFO ] [pid=29092] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:00:31.304] [INFO ] [pid=29092] [slide-version] fileId=sid_mwj9 version=7 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=32464 ts=2026-11-16 21:00:55.368 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/07.slide --page-index 6 --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:00:55.365] [INFO ] [pid=32464] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:00:55.410] [INFO ] [pid=32464] [slide-version] fileId=sid_mwj9 version=8 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=43600 ts=2026-11-16 21:01:22.655 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/09.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:01:22.652] [INFO ] [pid=43600] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:01:22.689] [INFO ] [pid=43600] [slide-version] fileId=sid_mwj9 version=9 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=34920 ts=2026-11-16 21:01:29.478 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/10.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:01:29.475] [INFO ] [pid=34920] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:01:29.513] [INFO ] [pid=34920] [slide-version] fileId=sid_mwj9 version=10 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=28524 ts=2026-11-16 21:01:56.899 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/11.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:01:56.897] [INFO ] [pid=28524] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:01:56.933] [INFO ] [pid=28524] [slide-version] fileId=sid_mwj9 version=11 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=31428 ts=2026-11-16 21:02:04.942 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/12.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:02:04.939] [INFO ] [pid=31428] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:02:04.978] [INFO ] [pid=31428] [slide-version] fileId=sid_mwj9 version=12 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=3496 ts=2026-11-16 21:02:18.119 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/11.slide --page-index 10 --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:02:18.117] [INFO ] [pid=3496] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:02:18.153] [INFO ] [pid=3496] [slide-version] fileId=sid_mwj9 version=13 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=41388 ts=2026-11-16 21:02:56.021 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/13.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:02:56.019] [INFO ] [pid=41388] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:02:56.054] [INFO ] [pid=41388] [slide-version] fileId=sid_mwj9 version=14 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=43668 ts=2026-11-16 21:03:03.580 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/14.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:03:03.578] [INFO ] [pid=43668] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:03:03.616] [INFO ] [pid=43668] [slide-version] fileId=sid_mwj9 version=15 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx
+=== boot pid=26556 ts=2026-11-16 21:03:10.898 cwd=D:\1\1122\大学科技发展史 argv=C:\Users\W\.workbuddy\binaries\node\versions\22.22.2-6\node_modules\@tencent\slidep\dist\index.js upsert-dsl 大学科技发展史.pptx --dsl-file slides/15.slide --project-dir D:/1/1122/大学科技发展史 ===
+[2026-11-16 21:03:10.896] [INFO ] [pid=26556] [server-url] baseUrl=http://127.0.0.1:39099 source=env
+[2026-11-16 21:03:10.932] [INFO ] [pid=26556] [slide-version] fileId=sid_mwj9 version=16 filePath=D:\1\1122\大学科技发展史\大学科技发展史.pptx

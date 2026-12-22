@@ -1,0 +1,48 @@
+<Slide style={{ width: 1280, height: 720, background: '#FFF9F2', padding: 60, position: 'relative' }}>
+  <Box style={{ position: 'relative', width: '100%', height: 560, flexDirection: 'column' }}>
+    <Box style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+      <Box>
+        <Text style={{ fontSize: 15, color: '#F26B4E', fontWeight: 'bold', letterSpacing: 2 }}>04 · 智能未来</Text>
+        <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#1B2A44', marginTop: 8 }}>下一个千年，从这里出发</Text>
+      </Box>
+      <Text style={{ fontSize: 15, color: '#9AA6B8' }}>未来趋势</Text>
+    </Box>
+    <Box style={{ width: '100%', height: 2, background: '#2E5AAC', marginTop: 16 }} />
+
+    <Box style={{ flexDirection: 'row', gap: 30, marginTop: 22 }}>
+      <Box style={{ width: 440, flexDirection: 'column', gap: 16 }}>
+        <Box style={{ height: 300, borderRadius: 20, overflow: 'hidden' }}>
+          <Image src="assets/scene_future.jpg" style={{ width: 440, height: 300, objectFit: 'cover', objectPosition: 'center' }} />
+        </Box>
+        <Box style={{ height: 96, borderRadius: 16, background: '#1E3358', flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 }}>
+          <Box style={{ width: 68, height: 68, borderRadius: 12, overflow: 'hidden', flexShrink: 0 }}>
+            <Image src="assets/mascot_purple.jpg" style={{ width: 68, height: 68, objectFit: 'cover', objectPosition: 'center 38%' }} />
+          </Box>
+          <Text style={{ fontSize: 16, color: '#FFFFFF', lineHeight: 1.45 }}>奶娃戴上 VR：<br />"未来我也来听课！"</Text>
+        </Box>
+      </Box>
+      <Box style={{ width: 660, flexDirection: 'column', gap: 13 }}>
+        {[
+          { n: '01', t: 'AI 与大学深度融合', d: '从辅助研究到共同创造，智能体成为实验室新成员。' },
+          { n: '02', t: '量子 · 合成生物 · 脑科学', d: '前沿突破从单点走向集群，大学是交叉的十字路口。' },
+          { n: '03', t: '跨学科与全球协作', d: '知识的边界被打破，问题导向取代学科壁垒。' },
+          { n: '04', t: '从传授知识到创造未知', d: '大学的角色升级：不只是答案的仓库，更是问题的源头。' },
+        ].map((it, i) => (
+          <Box key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 18, background: '#FFFFFF', borderRadius: 12, padding: 13, paddingLeft: 18, borderLeft: '4px solid ' + (i === 3 ? '#F26B4E' : '#2E5AAC') }}>
+            <Text style={{ fontSize: 22, fontWeight: 'bold', color: i === 3 ? '#F26B4E' : '#2E5AAC', width: 40 }}>{it.n}</Text>
+            <Box style={{ flex: 1 }}>
+              <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1B2A44' }}>{it.t}</Text>
+              <Text style={{ fontSize: 15, color: '#3E4E68', lineHeight: 1.5, marginTop: 3 }}>{it.d}</Text>
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, bottom: 26, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <Box style={{ width: 16, height: 16, borderRadius: 8, background: '#FFD23F' }} />
+    <Text style={{ fontSize: 14, color: '#9AA6B8' }}>04 智能未来 · 下一个千年，从这里出发</Text>
+  </Box>
+  <Text style={{ position: 'absolute', right: 60, bottom: 26, fontSize: 14, color: '#9AA6B8' }}>14 / 15</Text>
+</Slide>
