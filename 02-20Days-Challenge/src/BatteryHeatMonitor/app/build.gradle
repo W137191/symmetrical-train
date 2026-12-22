@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.example.batteryheatmonitor'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.example.batteryheatmonitor"
+        minSdk 21
+        targetSdk 34
+        versionCode 13
+        versionName "1.9.3"
+    }
+
+    signingConfigs {
+        debug {
+            // 统一 debug 签名：云端每次构建都用同一把密钥，手机上可直接覆盖安装，不必反复卸载
+            storeFile file("debug.keystore")
+            storePassword "android"
+            keyAlias "bhm"
+            keyPassword "android"
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'
+}
