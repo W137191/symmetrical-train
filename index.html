@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>萨沃岛夜战 · 第八舰队战术指挥台</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <!-- 顶栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 2 22 12 12 22 2 12Z" stroke="currentColor" stroke-width="1"/>
+        <path d="M12 6.5 17.5 12 12 17.5 6.5 12Z" stroke="currentColor" stroke-width="0.8" opacity="0.55"/>
+        <path d="M12 10 14 12 12 14 10 12Z" fill="currentColor"/>
+      </svg>
+      <div class="brand-text">
+        <div class="brand-title">萨沃岛夜战 · 第八舰队战术指挥台</div>
+        <div class="brand-sub">TACTICAL NAVAL WARGAME / IRONBOTTOM SOUND / 1942-08-09</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="clock" id="clockBox"></div>
+      <button class="btn" id="btnRules" type="button">规则</button>
+      <button class="btn" id="btnRestart" type="button">重开</button>
+    </div>
+  </header>
+
+  <!-- 主体 -->
+  <main class="layout">
+    <section class="chart-wrap">
+      <div class="chart-head">
+        <div class="chart-title">战术海图 <span class="chart-sub" id="chartHint"></span></div>
+        <div class="chart-scale" id="chartScale"></div>
+      </div>
+      <div class="chart-stage" id="chart"></div>
+      <div class="chart-foot">
+        <div class="legend">
+          <span><i class="lg lg-own"></i>旗舰</span>
+          <span><i class="lg lg-ally"></i>僚舰</span>
+          <span><i class="lg lg-radar"></i>雷达接触</span>
+          <span><i class="lg lg-visual"></i>目视确认</span>
+          <span><i class="lg lg-torp"></i>在航鱼雷</span>
+          <span><i class="lg lg-illum"></i>照明区</span>
+        </div>
+        <div class="chart-note" id="chartNote">点击敌舰或雷达光点选中为目标</div>
+      </div>
+    </section>
+
+    <aside class="console">
+      <div class="console-block" id="statusBlock"></div>
+      <div class="console-block" id="ordersBlock"></div>
+    </aside>
+  </main>
+
+  <!-- 底栏战报 -->
+  <footer class="logbar">
+    <div class="log-head">战报日志 / BATTLE LOG <span id="logPhase"></span></div>
+    <div class="log-body" id="logBody"></div>
+  </footer>
+</div>
+
+<!-- 弹层：选舰 / 规则 / 结算 -->
+<div class="overlay" id="overlay" hidden></div>
+
+<!-- 传统脚本按依赖顺序加载，保证 file:// 直接打开可用 -->
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
