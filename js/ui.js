@@ -62,7 +62,7 @@
     this.endShown = false;
     this.endDismissed = false;
     if (this.el.hint) {
-      this.el.hint.textContent = '左键选中舰船（己方可下令）　·　拖动环绕　·　右键平移　·　滚轮缩放　·　F 自动取景　·　空格暂停　·　1-6 倍速　·　B 子弹时间　·　P 后处理　·　R 重置　·　H 界面';
+      this.el.hint.textContent = '左键选舰下令　·　Q 过载齐射 / W 电子干扰 / E 紧急修复 / T 呼叫增援 / Y 军械补给　·　Z 集火 / X 据守 / C 突击 / V 撤退　·　拖动环绕 · 滚轮缩放 · 空格暂停 · 1-6 倍速 · B 子弹时间 · L 光矛手控 · P 后处理 · R 重置 · H 界面';
     }
     this.bind();
   }
@@ -176,9 +176,9 @@
       ['联盟战损', blueLost + ' 艘', 'a'],
       ['劫掠战损', redLost + ' 艘', 'b'],
       ['导弹命中率', acc + '%', ''],
-      ['炮台摧毁', st.turretsKilled + '/3', 'a'],
+      ['主炮组摧毁', st.turretsKilled + '/3', 'a'],
       ['压制齐射', st.suppressionVolleys + ' 轮', ''],
-      ['枢纽受损', Math.round(st.baseDamage).toLocaleString(), ''],
+      ['旗舰受损', Math.round(st.baseDamage).toLocaleString(), ''],
       ['失超 / 工质耗尽', st.overheat + '/' + st.boilDry, '']
     ];
     this.el.endStats.innerHTML = cells.map(function (c) {
@@ -247,8 +247,8 @@
     var self = this;
     // 照参考作品：青方（联盟）在上、橙方（劫掠者）在下，每舰一行 + 三条细条
     var groups = [
-      { side: 'blue', cls: 'a', label: '矿业承包联盟 · 守备序列' },
-      { side: 'red', cls: 'b', label: '自由劫掠联合体 · 进攻序列' }
+      { side: 'blue', cls: 'a', label: '星海联合舰队 · 守备序列' },
+      { side: 'red', cls: 'b', label: '赤潮劫掠舰队 · 进攻序列' }
     ];
     var html = '';
     groups.forEach(function (g) {
@@ -364,12 +364,10 @@
     // 受照光强只显示近 3 秒内有激光命中的读数，否则为 0
     var irradNow = (sim.time - s.irradAt < 3) ? s.irrad : 0;
     var irradCol = irradNow > 0.03 ? '#ff5b5b' : (irradNow > 0 ? '#fbbf24' : '#7f9bb0');
-    // 编队无人机：优先读本舰真实机库（母舰），否则退回同阵营在役无人机统计
-    var droneAlive = s.droneBay > 0
-      ? s.droneDocked + ' 在役 / ' + s.droneBay + ' 位 · 损 ' + s.droneLost
-      : sim.ships.filter(function (x) {
-          return x.alive && x.side === s.side && (x.cls === '盾蜂' || x.cls === '刺蜂' || x.cls === 'NPB-160');
-        }).length + ' 架在役';
+    // 编队护卫舰：同阵营在役剃刀级数量
+    var escortAlive = sim.ships.filter(function (x) {
+      return x.alive && x.side === s.side && x.cls === '剃刀级';
+    }).length + ' 艘在役';
 
     var kv = function (k, val, col) {
       return '<div class="detail-kv"><span>' + k + '</span><b' + (col ? ' style="color:' + col + '"' : '') + '>' + val + '</b></div>';
@@ -416,13 +414,14 @@
       sec('结构 / 机动') +
       kv('舰级', esc(s.cls) + ' · ' + c.size.toFixed(2) + ' 尺度') +
       kv('战术定位', esc(c.role)) +
-      kv('距基地 H-7', Math.round(d).toLocaleString() + ' km') +
+      kv('距旗舰', Math.round(d).toLocaleString() + ' km') +
       kv('当前航速', (s.speed || 0).toFixed(2) + ' km/s') +
       kv('额定过载', m.accelG.toFixed(2) + ' g') +
       kv('湿重 / 干重', Math.round(m.wetT).toLocaleString() + ' / ' + c.dryT.toLocaleString() + ' t') +
       kv('船体 / 护盾', pct(hullR) + ' / ' + (s.maxShield ? pct(s.shield / s.maxShield) : '—'), hullCol) +
       kv('艏甲 / 散热翼 / 喷嘴', pct(s.bowHp) + ' / ' + pct(s.radHp) + ' / ' + pct(s.nozzleHp)) +
       kv('红外火控', s.irBlinded ? '致盲（精度降）' : pct(s.irHp || 1), s.irBlinded ? '#ff5b5b' : null) +
+      kv('电磁压制', s.empUntil > this.sim.time ? ('火控受扰 ' + Math.ceil(s.empUntil - this.sim.time) + 's') : '—', s.empUntil > this.sim.time ? '#ff9a4d' : null) +
       kv('功率 / 推力上限', (s.weaponDisabled ? '哑火 · 0%' : pct(s.powerCap != null ? s.powerCap : 1)) + ' / ' + pct(s.thrustCap != null ? s.thrustCap : 1), s.weaponDisabled ? '#ff5b5b' : null) +
       kv('船体点蚀', s.ablationMm.toFixed(2) + ' mm') +
       sec('推进 / 热控') +
@@ -434,16 +433,21 @@
       kv('武器废热', s.weaponHeatGW > 0 ? s.weaponHeatGW.toFixed(2) + ' GW' : '—（未开火）') +
       kv('热负荷', pct(heatHot), heatCol) +
       sec('火力 / 态势') +
-      kv('主激光', c.laser.count ? (c.laser.count + ' × ' + c.laser.powerGW + ' GW · ' + (s.weaponDisabled ? '哑火' : '存活 ' + s.laserAlive + '/' + c.laser.count)) : '无', s.weaponDisabled ? '#ff5b5b' : null) +
+      kv('主激光', (function (ls) {
+        if (!ls || !ls.count) return '无';
+        var mark = s.laserSpecKey ? s.laserName + ' · ' : '';
+        var state = s.weaponDisabled ? '哑火' : (s.laserOverheated ? '过热冷却' : '存活 ' + s.laserAlive + '/' + ls.count);
+        return mark + ls.count + ' × ' + ls.powerGW + ' GW · ' + ls.range + ' km · ' + state;
+      })(s.laser || c.laser), s.weaponDisabled ? '#ff5b5b' : (s.laserOverheated ? '#ff9a4d' : null)) +
       kv('近防炮', c.pd.count ? (c.pd.count + ' × ' + c.pd.powerGW + ' GW · ' + c.pdRange + ' km · ' + (s.weaponDisabled ? '哑火' : '在役')) : '无', s.weaponDisabled && c.pd.count ? '#ff5b5b' : null) +
       kv('实弹储备', esc(stock)) +
       kv('受照光强', irradNow > 0 ? irradNow.toFixed(3) + ' GW/m²' : '—', irradCol) +
-      kv('舰载无人机', droneAlive) +
+      kv('编队护卫舰', escortAlive) +
       kv('火控视觉', visTxt, visCol) +
       kv('雷达相位', esc(s.stealthPhase)) +
       kv('威胁方向', esc(threatTxt), threatCol) +
       kv('主控状态', esc(s.state)) +
-      kv('锁定目标', esc(target ? (target.name || '采矿枢纽') : '无')) +
+      kv('锁定目标', esc(target ? (target.name || '旗舰') : '无')) +
       '<button class="detail-export' + (flashed ? ' done' : '') + '" data-action="export-detail" ' +
       'title="导出当前舰湿重与 Δv 为 CSV 并复制到剪贴板">' +
       '<svg><use href="#i-export"/></svg><span>' + (flashed ? '已导出 CSV' : '导出湿重 / Δv') + '</span></button>';
@@ -458,8 +462,8 @@
     var m = detailMetrics(s);
     var c = m.c;
     var irradRecent = (this.sim.time - s.irradAt < 3) ? s.irrad : 0;
-    var droneAlive = s.droneBay > 0 ? s.droneDocked : this.sim.ships.filter(function (x) {
-      return x.alive && x.side === s.side && (x.cls === '盾蜂' || x.cls === '刺蜂' || x.cls === 'NPB-160');
+    var escortAlive = this.sim.ships.filter(function (x) {
+      return x.alive && x.side === s.side && x.cls === '剃刀级';
     }).length;
     var rows = [
       ['项目', '数值', '单位'],
@@ -478,8 +482,9 @@
       ['武器废热', s.weaponHeatGW.toFixed(2), 'GW'],
       ['艏甲 / 散热翼 / 喷嘴', [s.bowHp, s.radHp, s.nozzleHp].map(function (x) { return (x * 100).toFixed(0) + '%'; }).join(' / '), ''],
       ['红外火控', s.irBlinded ? '致盲' : ((s.irHp || 1) * 100).toFixed(0) + '%', ''],
+      ['电磁压制', s.empUntil > this.sim.time ? Math.ceil(s.empUntil - this.sim.time) + 's' : '—', ''],
       ['功率 / 推力上限', (s.weaponDisabled ? '哑火·0' : ((s.powerCap != null ? s.powerCap : 1) * 100).toFixed(0)) + ' / ' + ((s.thrustCap != null ? s.thrustCap : 1) * 100).toFixed(0) + '%', ''],
-      ['编队无人机', droneAlive, '架在役']
+      ['编队护卫舰', escortAlive, '艘在役']
     ];
     var csv = rows.map(function (r) {
       return r.map(function (cell) { return '"' + String(cell).replace(/"/g, '""') + '"'; }).join(',');
@@ -597,11 +602,13 @@
     var missileTotal = 0, missileMax = 0;
     Object.keys(s.stock).forEach(function (key) {
       missileTotal += s.stock[key];
-      var spec = c.missiles.find(function (m) { return m.type === key; });
+      var list = s.loadout || c.missiles;
+      var spec = list.find(function (m) { return m.type === key; });
       if (spec) missileMax += spec.count;
     });
     var missileR = missileMax ? missileTotal / missileMax : 0;
-    var laserR = c.laser.count ? (s.weaponDisabled ? 0 : s.laserAlive / c.laser.count) : 0;
+    var lsCur = s.laser || c.laser;
+    var laserR = lsCur && lsCur.count ? (s.weaponDisabled ? 0 : s.laserAlive / lsCur.count) : 0;
 
     // 状态标签
     var tagCls = 'ok', tagTxt = '完好';
@@ -688,7 +695,7 @@
     var AP = { 1: '现实时间', 5: '5 秒/秒', 10: '10 秒/秒', 30: '30 秒/秒', 60: '1 分钟/秒', 120: '2 分钟/秒' };
     if (this.el.rate) this.el.rate.textContent = this.speed + '×（' + (AP[this.speed] || this.speed + '×') + '）';
 
-    // 战力对比条：船体 + 护盾折算，基地额外计入
+    // 战力对比条：船体 + 护盾折算，旗舰额外计入
     var bluePow = sim.base.alive ? 1.5 : 0;
     var redPow = 0;
     sim.ships.forEach(function (s) {
@@ -719,22 +726,22 @@
     this.renderForces();
   };
 
-  /* fa/fb 双方战况三行（照参考作品）：主力舰 / 无人机 / 导弹，各带进度条 + 数值。
+  /* fa/fb 双方战况三行（照参考作品）：主力舰 / 护航舰 / 导弹，各带进度条 + 数值。
      栅格 48px 1fr 132px。 */
   UI.prototype.renderForces = function () {
     var sim = this.sim;
     var self = this;
     var build = function (side) {
-      var isDrone = function (s) { return s.cls === '盾蜂' || s.cls === '刺蜂'; };
-      var isCapital = function (s) { return s.cls === '长矛级' || s.cls === '磐石级' || s.cls === '剃刀级'; };
+      var isEscort = function (s) { return s.cls === '剃刀级'; };
+      var isCapital = function (s) { return s.cls === '长矛级' || s.cls === '磐石级'; };
       var all = sim.ships.filter(function (s) { return s.side === side; });
       var caps = all.filter(isCapital);
       var capAlive = caps.filter(function (s) { return s.alive; }).length;
       var capR = caps.length ? capAlive / caps.length : 0;
-      // 无人机：在役 / 总（在役=存活，总=初始关联数）
-      var drones = all.filter(isDrone);
-      var droneAlive = drones.filter(function (s) { return s.alive; }).length;
-      var droneTotal = Math.max(1, drones.length);
+      // 护航舰：在役 / 总（剃刀级护卫舰）
+      var escorts = all.filter(isEscort);
+      var escortAlive = escorts.filter(function (s) { return s.alive; }).length;
+      var escortTotal = Math.max(1, escorts.length);
       // 导弹：在飞 / 总库存
       var inAir = sim.missiles.filter(function (m) { return m.side === side && !m.decoy; }).length;
       var stock = 0;
@@ -744,7 +751,7 @@
       };
       return (
         '<div class="frow"><span>主力舰</span>' + bar(capR) + '<em>' + capAlive + '/' + caps.length + ' · ' + Math.round(capR * 100) + '%</em></div>' +
-        '<div class="frow"><span>无人机</span>' + bar(droneAlive / droneTotal) + '<em>在役 ' + droneAlive + ' · 损 ' + (drones.length - droneAlive) + '</em></div>' +
+        '<div class="frow"><span>护航舰</span>' + bar(escortAlive / escortTotal) + '<em>在役 ' + escortAlive + ' · 损 ' + (escorts.length - escortAlive) + '</em></div>' +
         '<div class="frow"><span>导弹</span>' + bar(stock / Math.max(1, stock + inAir)) + '<em>在飞 ' + inAir + ' · 库存 ' + stock + '</em></div>'
       );
     };

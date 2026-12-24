@@ -144,16 +144,28 @@ function send(method, params, sessionId) {
       out.standoff = { chargeAim: +aimCharge.toFixed(2), holdAim: +aimHold.toFixed(2),
                        distinct: aimCharge > aimHold, chargeCloser: aimCharge > 0 };
 
-      // 6. WITHDRAW 让舰船进入撤退态并朝远离基地方向机动（检查 desired 与撤退点方向一致）
+      // 6. WITHDRAW：固定位置在撤退点内侧，舰艏故意背向撤退方向，
+      //    先经机动校验拒绝并保持安全态，待喷嘴转向后再授权切换到「受令撤退」。
+      s0.pos.x = -40000; s0.pos.y = 4000; s0.pos.z = 8000;
+      s0.vel.x = s0.vel.y = s0.vel.z = 0;
+      s0.heading = { x: 1, y: 0, z: 0 };
+      s0.desired = { x: 1, y: 0, z: 0 };
+      s0.retreatPoint = null;
+      s0.state = '交战';
       sim.issueOrder(s0.id, 'WITHDRAW');
       sim.step(1);
+      var firstReject = s0.maneuver && s0.maneuver.lastReject ? s0.maneuver.lastReject.code : null;
+      // 新飞控限制 90°/实时秒（TIME_SCALE=60 → 1.5°/推演秒），180° 掉头约需 120 步
+      for (var w = 0; w < 200 && s0.state !== '受令撤退'; w++) sim.step(1);
       var rp = s0.retreatPoint;
       var bx = sim.base.pos.x-s0.pos.x, by = sim.base.pos.y-s0.pos.y, bz = sim.base.pos.z-s0.pos.z;
       var bl = Math.sqrt(bx*bx+by*by+bz*bz)||1;
       var d6 = s0.desired || s0.heading;
       out.withdraw = {
         state: s0.state, hasRetreatPoint: !!rp,
-        awayFromBase: -(d6.x*bx+d6.y*by+d6.z*bz)/bl > 0
+        awayFromBase: -(d6.x*bx+d6.y*by+d6.z*bz)/bl > 0,
+        firstReject: firstReject,
+        slewTicks: w
       };
 
       // 7. UI：选中己方舰后应渲染出 6 个指令按钮，敌方舰则不可指挥
@@ -176,7 +188,8 @@ function send(method, params, sessionId) {
   if (!out.holdfire || out.holdfire.order !== 'HOLDFIRE' || out.holdfire.fireIntent !== false) fail.push('HOLDFIRE 未阻止开火');
   if (!out.auto || out.auto.order !== 'AUTO' || !out.auto.fireIntent) fail.push('AUTO 未恢复开火');
   if (!out.standoff || !out.standoff.distinct || !out.standoff.chargeCloser) fail.push('CHARGE/HOLD 未改变站位意图');
-  if (!out.withdraw || out.withdraw.state !== '受令撤退' || !out.withdraw.hasRetreatPoint || !out.withdraw.awayFromBase) fail.push('WITHDRAW 未令舰船脱离');
+  if (!out.withdraw || out.withdraw.state !== '受令撤退' || !out.withdraw.hasRetreatPoint || !out.withdraw.awayFromBase ||
+      out.withdraw.firstReject !== 'HEADING_MISMATCH') fail.push('WITHDRAW 未令舰船脱离或未先拒绝朝向不匹配');
   if (out.orderButtons !== 6 || out.enemyOrderButtons !== 0) fail.push('UI 指令按钮显示异常');
   if (errs.length) fail.push('JS 报错: ' + errs.slice(0, 2).join(' / '));
 

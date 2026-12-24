@@ -3,7 +3,7 @@
 var fs = require('fs'), vm = require('vm'), path = require('path');
 var root = path.join(__dirname, '..', 'js');
 global.window = global;
-['config.js', 'ai.js', 'sim.js'].forEach(function (f) {
+['config.js', 'flight-control.js', 'maneuver.js', 'ai.js', 'sim.js'].forEach(function (f) {
   vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
 });
 

@@ -1,33 +1,34 @@
-/* 深空舰船构建：照参考作品「舰队交战演示」的造型语言重建，纯代码几何，无外部模型/贴图。
-   结构：多边形放样舰体 + 装甲环箍 + 散热瓦/管线 + 4 片辐射散热翼 +
-         环状引擎组 + 外露主炮塔 + 近防炮 + RCS 姿控喷口 + 导航灯。
-   没有甲板 / 舰桥 / 桅杆 / 货舱——那是水面舰船的语言。
-   每个部件是独立 build 函数并注册到 PARTS；新增部件只需写一个函数并注册。
-   坐标约定：X 为舰长方向（+X 舰艏 / -X 舰艉），Y 向上，Z 为舰宽。 */
+/* 硬科幻深空舰船建模 v2：纯代码几何，无外部模型 / 贴图 / 字体。
+ * 设计语言：倒角棱面放样舰体 + 分层装甲脊 + 桁架式辐射散热阵列 +
+ *           环状聚变引擎 + 外露炮塔与近防炮 + RCS 姿控喷口 + 导航灯。
+ * 每个舰级由 FORMS 提供独立截面轮廓与部件参数，杜绝「一根圆筒插四块板」的雷同感。
+ * 坐标约定：X 为舰长方向（+X 舰艏 / -X 舰艉），Y 向上，Z 为舰宽。
+ * 对外接口保持不变：buildShip(opts) → { group, parts, heatUniform, damageUniform }。 */
 (function (global) {
   'use strict';
 
   var T = global.THREE;
   var C = global.SHIP;
 
-  // 运行时可变状态：配色可被 opts.palette 覆盖（主推演用于区分红蓝阵营）
   var P = C.palette;
   var engineLightsOn = true;
   var lineDetailOn = true;
   var tintEmissive = 0;
   var matMetalness = null;
   var matRoughness = null;
-  var hullSegments = null;     // 截面边数覆盖（红方 8 棱 / 蓝方 16 棱）
-  var currentHeat = 0;         // 当前热辐射强度（0..1），由 buildShip 传入
-  var currentDamage = 0;       // 当前战损比例（0..1），受损区域局部烧红
+  var hullSegments = null;
+  var currentHeat = 0;
+  var currentDamage = 0;
+  var currentForm = null;
+  var currentNozzleConfig = null;
 
   function color(hex) { return new T.Color(hex); }
   function segs() { return hullSegments || C.hull.segments; }
-  function ang0() { return Math.PI / segs(); } // 让截面有一段平面朝上
+  function form() { return currentForm || FORMS.capital; }
+  function hash(n) { var s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s); }
+  function spow(v, p) { return (v < 0 ? -1 : 1) * Math.pow(Math.abs(v), p); }
 
-  // 材质缓存：同色同参复用实例，便于按材质合并几何
   var matCache = new Map();
-
   function paint(hex, extra) {
     var key = hex + '|' + (extra ? JSON.stringify(extra) : '') + '|' + tintEmissive + '|' + matMetalness + '|' + matRoughness;
     var cached = matCache.get(key);
@@ -45,7 +46,6 @@
     return m;
   }
 
-  // 纯发光材质（灯带 / 喷口 / 尾焰），带缓存
   var basicCache = new Map();
   function glowPaint(hex, opacity, additive) {
     var key = hex + '|' + opacity + '|' + (additive ? 1 : 0);
@@ -62,8 +62,7 @@
   function box(parent, w, h, d, x, y, z, material) {
     var m = new T.Mesh(new T.BoxGeometry(w, h, d), material);
     m.position.set(x, y, z);
-    m.castShadow = true;
-    m.receiveShadow = true;
+    m.castShadow = true; m.receiveShadow = true;
     parent.add(m);
     return m;
   }
@@ -74,7 +73,6 @@
     parent.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), m));
   }
 
-  // 沿 X 轴的圆柱（炮管 / 管线 / 喷口）
   function alongX(parent, rTop, rBottom, len, radial, x, y, z, material, open) {
     var g = new T.CylinderGeometry(rTop, rBottom, len, radial, 1, !!open);
     g.rotateZ(-Math.PI / 2); // +Y → +X
@@ -85,14 +83,19 @@
     return m;
   }
 
-  // 确定性伪随机，用于装甲块尺寸与明暗抖动
-  function hash(n) {
-    var s = Math.sin(n * 12.9898) * 43758.5453;
-    return s - Math.floor(s);
+  /* 沿任意两点拉一根方梁（散热翼桁架 / 外露支架） */
+  function strut(parent, a, b, w, mat) {
+    var dir = new T.Vector3().subVectors(b, a);
+    var len = dir.length();
+    if (len < 0.01) return;
+    var m = new T.Mesh(new T.BoxGeometry(len, w, w), mat);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new T.Vector3(1, 0, 0), dir.normalize());
+    m.castShadow = true;
+    parent.add(m);
   }
 
-  /* 热分布纹理：沿舰长的一维渐变，舰艉与引擎段最热，中段温热，舰艏最冷。
-     u=0 对应舰艉（x=-length/2），u=1 对应舰艏。 */
+  /* ---------- 热分布纹理：舰艉最热、舰艏最冷 ---------- */
   var heatTex = null;
   function getHeatTexture() {
     if (heatTex) return heatTex;
@@ -101,31 +104,22 @@
     cv.width = 256; cv.height = 4;
     var ctx = cv.getContext('2d');
     var grd = ctx.createLinearGradient(0, 0, 256, 0);
-    grd.addColorStop(0.00, '#ffffff');
-    grd.addColorStop(0.04, '#d8d8d8');
-    grd.addColorStop(0.10, '#5a5a5a');
-    grd.addColorStop(0.18, '#262626');
-    grd.addColorStop(0.30, '#151515');
-    grd.addColorStop(0.60, '#0c0c0c');
+    grd.addColorStop(0.00, '#ffffff'); grd.addColorStop(0.04, '#d8d8d8');
+    grd.addColorStop(0.10, '#5a5a5a'); grd.addColorStop(0.18, '#262626');
+    grd.addColorStop(0.30, '#151515'); grd.addColorStop(0.60, '#0c0c0c');
     grd.addColorStop(1.00, '#080808');
-    ctx.fillStyle = grd;
-    ctx.fillRect(0, 0, 256, 4);
-    // 引擎舱与反应堆的局部热斑（集中在舰艉末端）
+    ctx.fillStyle = grd; ctx.fillRect(0, 0, 256, 4);
     for (var i = 0; i < 3; i++) {
       var x = 5 + i * 11;
       var g2 = ctx.createRadialGradient(x, 2, 0, x, 2, 18);
-      g2.addColorStop(0, 'rgba(255,255,255,0.55)');
-      g2.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g2;
-      ctx.fillRect(x - 18, 0, 36, 4);
+      g2.addColorStop(0, 'rgba(255,255,255,0.55)'); g2.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g2; ctx.fillRect(x - 18, 0, 36, 4);
     }
     heatTex = new T.CanvasTexture(cv);
     heatTex.wrapS = heatTex.wrapT = T.ClampToEdgeWrapping;
     return heatTex;
   }
 
-  /* 热辐射材质：在 MeshStandardMaterial 上注入沿舰长的热发光。
-     顶点传局部坐标，片元按长度采样热图，叠加到 totalEmissiveRadiance。 */
   function makeHeatMaterial(params, heatStore, hullLen) {
     var mat = new T.MeshStandardMaterial(params);
     var heatUniform = { value: heatStore.heat || 0 };
@@ -146,13 +140,8 @@
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeatPos = position;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', [
-          '#include <common>',
-          'varying vec3 vHeatPos;',
-          'uniform sampler2D uHeatMap;',
-          'uniform float uHeat;',
-          'uniform float uHeatGain;',
-          'uniform float uDamage;',
-          'uniform float uHullLen;'
+          '#include <common>', 'varying vec3 vHeatPos;', 'uniform sampler2D uHeatMap;',
+          'uniform float uHeat;', 'uniform float uHeatGain;', 'uniform float uDamage;', 'uniform float uHullLen;'
         ].join('\n'))
         .replace('#include <emissivemap_fragment>', [
           '#include <emissivemap_fragment>',
@@ -162,19 +151,15 @@
           'vec3 heatCol = mix(vec3(0.32, 0.05, 0.012), vec3(1.0, 0.30, 0.06), heatMask);',
           'heatCol = mix(heatCol, vec3(1.0, 0.72, 0.38), pow(heatMask, 6.0));',
           'totalEmissiveRadiance += heatCol * heatMask * uHeat * uHeatGain * 0.16;',
-          // 战损热斑：按局部坐标生成确定性斑块，受损越重局部越红
           'float n1 = sin(vHeatPos.x * 0.11 + vHeatPos.y * 0.17) * sin(vHeatPos.z * 0.13 + vHeatPos.x * 0.07);',
           'float spot = smoothstep(0.42, 0.96, n1);',
-          'float dmgGlow = spot * uDamage;',
-          'totalEmissiveRadiance += vec3(1.0, 0.16, 0.03) * dmgGlow * 0.9;'
+          'totalEmissiveRadiance += vec3(1.0, 0.16, 0.03) * spot * uDamage * 0.9;'
         ].join('\n'));
     };
-    mat.customProgramCacheKey = function () { return 'hull-heat-v1'; };
+    mat.customProgramCacheKey = function () { return 'hull-heat-v2'; };
     return mat;
   }
 
-  /* 程序化装甲板纹理：canvas 生成面板网格、噪点与接缝，不引入任何外部贴图。
-     灰度纹理，最终颜色仍由顶点色决定，纹理只提供表面微结构。 */
   var panelTex = null;
   function getPanelTexture() {
     if (panelTex) return panelTex;
@@ -184,36 +169,22 @@
     var ctx = cv.getContext('2d');
     var seed = 987654321;
     function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-
-    ctx.fillStyle = '#c4c9cf';
-    ctx.fillRect(0, 0, 512, 512);
-    // 随机面板块 + 接缝
+    ctx.fillStyle = '#c4c9cf'; ctx.fillRect(0, 0, 512, 512);
     for (var i = 0; i < 110; i++) {
-      var x = rnd() * 512, y = rnd() * 512;
-      var w = 16 + rnd() * 76, h = 10 + rnd() * 44;
+      var x = rnd() * 512, y = rnd() * 512, w = 16 + rnd() * 76, h = 10 + rnd() * 44;
       var g = 150 + Math.floor(rnd() * 80);
-      ctx.fillStyle = 'rgba(' + g + ',' + g + ',' + (g + 6) + ',0.55)';
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = 'rgba(36,40,46,0.6)';
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(' + g + ',' + g + ',' + (g + 6) + ',0.55)'; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(36,40,46,0.6)'; ctx.lineWidth = 1.4; ctx.strokeRect(x, y, w, h);
     }
-    // 细噪点
     for (var n = 0; n < 5200; n++) {
-      var px = rnd() * 512, py = rnd() * 512;
       ctx.fillStyle = 'rgba(0,0,0,' + (rnd() * 0.09) + ')';
-      ctx.fillRect(px, py, 1, 1);
+      ctx.fillRect(rnd() * 512, rnd() * 512, 1, 1);
     }
-    // 锈迹斑
     for (var r = 0; r < 26; r++) {
       var cx = rnd() * 512, cy = rnd() * 512, rad = 3 + rnd() * 14;
       var grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-      grd.addColorStop(0, 'rgba(120,58,40,0.28)');
-      grd.addColorStop(1, 'rgba(120,58,40,0)');
-      ctx.fillStyle = grd;
-      ctx.beginPath();
-      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-      ctx.fill();
+      grd.addColorStop(0, 'rgba(120,58,40,0.28)'); grd.addColorStop(1, 'rgba(120,58,40,0)');
+      ctx.fillStyle = grd; ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
     }
     panelTex = new T.CanvasTexture(cv);
     panelTex.wrapS = panelTex.wrapT = T.RepeatWrapping;
@@ -222,26 +193,187 @@
     return panelTex;
   }
 
-  /* ---------- 舰体半径沿 X：按轮廓控制点插值，形成舱段鼓包 ---------- */
-  function radiusAt(x) {
-    var h = C.hull, p = h.profile;
-    if (x <= p[0].x) return h.radius * p[0].k;
-    var last = p[p.length - 1];
-    if (x >= last.x) return h.radius * last.k;
-    for (var i = 0; i < p.length - 1; i++) {
-      if (x >= p[i].x && x <= p[i + 1].x) {
-        var t = (x - p[i].x) / (p[i + 1].x - p[i].x);
-        t = t * t * (3 - 2 * t); // smoothstep，避免轮廓出现硬折
-        return h.radius * (p[i].k + (p[i + 1].k - p[i].k) * t);
+  /* ================= 舰级形态表：每级独立截面轮廓与部件参数 =================
+     sections 项 = [x, 半高 ry, 半宽 rz, 截面形状]
+     形状：'oct' 倒角八边装甲 / 'diamond' 楔形菱面 / 'hex' 六边 / 'round' 圆润 */
+  var FORMS = {
+    // 默认主力舰（展示页无 variant 时使用）：宽肩楔艏 + 四翼桁架
+    capital: {
+      sections: [
+        [-245, 10, 13, 'oct'], [-222, 16, 21, 'oct'], [-188, 23, 29, 'oct'],
+        [-150, 27, 34, 'oct'], [-96, 29, 37, 'oct'], [-28, 28, 36, 'oct'],
+        [42, 27, 34, 'oct'], [108, 24, 30, 'oct'], [162, 20, 25, 'oct'],
+        [204, 13, 16, 'diamond'], [232, 6, 8, 'diamond'], [245, 1.2, 1.6, 'diamond']
+      ],
+      bands: [-150, -96, -28, 42, 108, 162], rustBand: [196, 210],
+      spine: [{ x: -110, l: 130, w: 13, h: 5 }, { x: 70, l: 90, w: 10, h: 4 }],
+      tiles: 12, pipes: 4,
+      rad: { count: 4, x: -108, angles: [42, 138, 222, 318], r0: 34, r1: 126, chord0: 62, chord1: 32, fins: 9 },
+      engine: { mainR: 27, ringCount: 6, ringDist: 17, torusR: 31, plumeLen: 48, plumeRad: 23 },
+      turret: { x: 214, count: 2, barrelL: 52, bodyW: 14 },
+      ciws: [[124, 58], [124, -58], [-72, 58], [-72, -58]]
+    },
+    // 长矛级：细长穿刺型，尖楔舰艏 + 后掠长散热翼 + 远程主炮
+    lancer: {
+      sections: [
+        [-245, 9, 11, 'oct'], [-218, 14, 17, 'oct'], [-180, 19, 24, 'oct'],
+        [-130, 22, 28, 'oct'], [-60, 23, 29, 'oct'], [20, 22, 28, 'oct'],
+        [95, 20, 25, 'oct'], [158, 16, 20, 'oct'], [205, 10, 12, 'diamond'],
+        [236, 4, 5, 'diamond'], [245, 1, 1.2, 'diamond']
+      ],
+      bands: [-130, -60, 20, 95, 158], rustBand: [198, 212],
+      spine: [{ x: -90, l: 170, w: 9, h: 4 }, { x: 100, l: 80, w: 8, h: 3 }],
+      tiles: 14, pipes: 4,
+      rad: { count: 4, x: -128, angles: [35, 145, 215, 325], r0: 27, r1: 138, chord0: 74, chord1: 24, fins: 11 },
+      engine: { mainR: 23, ringCount: 6, ringDist: 15, torusR: 27, plumeLen: 54, plumeRad: 20 },
+      turret: { x: 220, count: 1, barrelL: 66, bodyW: 13 },
+      ciws: [[135, 55], [135, -55], [-78, 55], [-78, -55]]
+    },
+    // 磐石级：宽厚重甲，鼓包舱段 + 短宽散热阵列 + 双联重炮
+    bulwark: {
+      sections: [
+        [-245, 14, 18, 'oct'], [-218, 21, 30, 'oct'], [-180, 29, 42, 'oct'],
+        [-135, 34, 49, 'oct'], [-70, 36, 52, 'oct'], [0, 35, 51, 'oct'],
+        [75, 33, 47, 'oct'], [138, 29, 40, 'oct'], [185, 22, 30, 'oct'],
+        [222, 12, 16, 'diamond'], [245, 2, 3, 'diamond']
+      ],
+      bands: [-135, -70, 0, 75, 138], rustBand: [178, 192],
+      spine: [{ x: -95, l: 180, w: 20, h: 7 }, { x: 90, l: 110, w: 16, h: 5 }],
+      tiles: 10, pipes: 6,
+      rad: { count: 4, x: -96, angles: [50, 130, 230, 310], r0: 48, r1: 128, chord0: 78, chord1: 44, fins: 8 },
+      engine: { mainR: 34, ringCount: 8, ringDist: 20, torusR: 39, plumeLen: 44, plumeRad: 29 },
+      turret: { x: 200, count: 2, barrelL: 46, bodyW: 20 },
+      ciws: [[145, 62], [145, -62], [20, 62], [20, -62], [-90, 62], [-90, -62]]
+    },
+    // 剃刀级 / 护卫舰：扁平菱形舰体 + 前掠三角翼 + 双发
+    escort: {
+      sections: [
+        [-245, 7, 9, 'hex'], [-215, 11, 16, 'hex'], [-165, 14, 22, 'hex'],
+        [-100, 16, 26, 'hex'], [-20, 16, 27, 'hex'], [65, 14, 24, 'hex'],
+        [135, 11, 19, 'diamond'], [195, 7, 11, 'diamond'], [245, 1, 1.4, 'diamond']
+      ],
+      bands: [-100, -20, 65], rustBand: [170, 182],
+      spine: [{ x: -40, l: 110, w: 8, h: 3 }],
+      tiles: 7, pipes: 2,
+      rad: { count: 2, x: -65, angles: [0, 180], r0: 25, r1: 96, chord0: 72, chord1: 18, fins: 7, swept: true },
+      engine: { mainR: 15, ringCount: 4, ringDist: 11, torusR: 18, plumeLen: 38, plumeRad: 14 },
+      turret: { x: 190, count: 1, barrelL: 34, bodyW: 9 },
+      ciws: [[90, 70], [90, -70]]
+    },
+    razor: {
+      sections: [
+        [-245, 6, 8, 'hex'], [-210, 10, 15, 'hex'], [-150, 13, 21, 'hex'],
+        [-75, 15, 25, 'hex'], [10, 14, 24, 'hex'], [90, 11, 19, 'diamond'],
+        [165, 7, 12, 'diamond'], [220, 3, 5, 'diamond'], [245, 0.8, 1, 'diamond']
+      ],
+      bands: [-75, 10, 90], rustBand: [150, 164],
+      spine: [{ x: -50, l: 120, w: 6, h: 3 }],
+      tiles: 8, pipes: 2,
+      rad: { count: 2, x: -48, angles: [0, 180], r0: 23, r1: 106, chord0: 82, chord1: 14, fins: 8, swept: true },
+      engine: { mainR: 14, ringCount: 4, ringDist: 10, torusR: 17, plumeLen: 40, plumeRad: 13 },
+      turret: { x: 198, count: 1, barrelL: 38, bodyW: 8 },
+      ciws: [[105, 65], [105, -65]]
+    },
+    // NPB-160 电子战舰：细长杆体 + 大型相控阵平板与碟形天线
+    ewar: {
+      sections: [
+        [-245, 6, 7, 'oct'], [-200, 9, 11, 'oct'], [-120, 11, 13, 'oct'],
+        [-20, 12, 14, 'oct'], [90, 10, 12, 'oct'], [180, 7, 9, 'oct'], [245, 1.2, 1.6, 'diamond']
+      ],
+      bands: [-120, -20, 90], rustBand: [150, 162],
+      spine: [{ x: -30, l: 140, w: 7, h: 3 }],
+      tiles: 5, pipes: 2,
+      rad: { count: 2, x: -100, angles: [90, 270], r0: 12, r1: 54, chord0: 48, chord1: 32, fins: 5, array: true },
+      engine: { mainR: 12, ringCount: 2, ringDist: 10, torusR: 14, plumeLen: 26, plumeRad: 10 },
+      turret: null,
+      ciws: [[120, 0], [-40, 180]],
+      dish: true
+    },
+    // 无人机：紧凑六面体，盾蜂带护盾环 / 刺蜂带尖艏撞角与挂架
+    drone: {
+      sections: [
+        [-245, 5, 6, 'hex'], [-205, 9, 11, 'hex'], [-150, 11, 14, 'hex'],
+        [-60, 12, 15, 'hex'], [60, 11, 14, 'hex'], [155, 8, 10, 'diamond'],
+        [220, 4, 5, 'diamond'], [245, 0.8, 1, 'diamond']
+      ],
+      bands: [-60, 60], rustBand: [140, 152],
+      spine: [], tiles: 3, pipes: 0,
+      rad: { count: 2, x: -90, angles: [90, 270], r0: 12, r1: 42, chord0: 34, chord1: 18, fins: 3 },
+      engine: { mainR: 10, ringCount: 2, ringDist: 8, torusR: 12, plumeLen: 22, plumeRad: 9 },
+      turret: { x: 175, count: 1, barrelL: 16, bodyW: 6 },
+      ciws: []
+    },
+    shieldbee: {
+      sections: [
+        [-245, 5, 6, 'hex'], [-200, 10, 12, 'hex'], [-140, 12, 16, 'hex'],
+        [-40, 13, 17, 'oct'], [70, 12, 15, 'oct'], [165, 8, 10, 'diamond'],
+        [230, 3, 4, 'diamond'], [245, 0.8, 1, 'diamond']
+      ],
+      bands: [-40, 70], rustBand: [150, 162],
+      spine: [], tiles: 3, pipes: 0,
+      rad: { count: 2, x: -70, angles: [0, 180], r0: 15, r1: 48, chord0: 40, chord1: 20, fins: 4 },
+      engine: { mainR: 11, ringCount: 2, ringDist: 8, torusR: 13, plumeLen: 24, plumeRad: 10 },
+      turret: { x: 180, count: 1, barrelL: 18, bodyW: 6 },
+      ciws: [], shieldRing: true
+    },
+    stinger: {
+      sections: [
+        [-245, 4, 5, 'hex'], [-200, 8, 10, 'hex'], [-140, 10, 13, 'hex'],
+        [-50, 11, 14, 'hex'], [60, 10, 13, 'diamond'], [165, 6, 8, 'diamond'],
+        [225, 2.5, 3, 'diamond'], [245, 0.7, 0.9, 'diamond']
+      ],
+      bands: [-50, 60], rustBand: [140, 152],
+      spine: [], tiles: 3, pipes: 0,
+      rad: { count: 2, x: -80, angles: [90, 270], r0: 11, r1: 38, chord0: 32, chord1: 12, fins: 3, swept: true },
+      engine: { mainR: 9, ringCount: 2, ringDist: 7, torusR: 11, plumeLen: 24, plumeRad: 8 },
+      turret: { x: 190, count: 1, barrelL: 14, bodyW: 5 },
+      ciws: [], missiles: true
+    },
+    // 补给艇：宽体多罐 + 外露输油桁架
+    transport: {
+      sections: [
+        [-245, 10, 13, 'oct'], [-210, 16, 23, 'oct'], [-160, 20, 31, 'oct'],
+        [-90, 22, 36, 'oct'], [0, 22, 37, 'oct'], [90, 20, 33, 'oct'],
+        [160, 15, 24, 'oct'], [215, 8, 12, 'oct'], [245, 1.4, 2, 'oct']
+      ],
+      bands: [-90, 0, 90], rustBand: [160, 172],
+      spine: [{ x: -40, l: 110, w: 14, h: 4 }],
+      tiles: 6, pipes: 4,
+      rad: { count: 2, x: -120, angles: [90, 270], r0: 22, r1: 64, chord0: 48, chord1: 28, fins: 5 },
+      engine: { mainR: 18, ringCount: 4, ringDist: 13, torusR: 22, plumeLen: 28, plumeRad: 16 },
+      turret: null,
+      ciws: [[80, 0]], drums: true
+    }
+  };
+
+  /* 按 X 采样截面：控制点间 smoothstep 插值，形成鼓包与收束 */
+  function sectionAt(f, x) {
+    var s = f.sections;
+    if (x <= s[0][0]) return { ry: s[0][1], rz: s[0][2], shape: s[0][3] };
+    var last = s[s.length - 1];
+    if (x >= last[0]) return { ry: last[1], rz: last[2], shape: last[3] };
+    for (var i = 0; i < s.length - 1; i++) {
+      if (x >= s[i][0] && x <= s[i + 1][0]) {
+        var t = (x - s[i][0]) / (s[i + 1][0] - s[i][0]);
+        t = t * t * (3 - 2 * t);
+        return {
+          ry: s[i][1] + (s[i + 1][1] - s[i][1]) * t,
+          rz: s[i][2] + (s[i + 1][2] - s[i][2]) * t,
+          shape: t < 0.5 ? s[i][3] : s[i + 1][3]
+        };
       }
     }
-    return h.radius;
+    return { ry: last[1], rz: last[2], shape: last[3] };
   }
 
-  /* ---------- 主装甲舰体：多边形放样 ---------- */
+  function sectionPoint(a, ry, rz, shape) {
+    var p = shape === 'diamond' ? 1.0 : shape === 'round' ? 1.25 : shape === 'hex' ? 0.78 : 0.56;
+    return [ry * spow(Math.cos(a), p), rz * spow(Math.sin(a), p)];
+  }
+
+  /* ---------- 主装甲舰体：超椭圆棱面放样 ---------- */
   function buildHull() {
-    var g = new T.Group();
-    var h = C.hull;
+    var g = new T.Group(), f = form(), h = C.hull;
     var ns = segs(), rings = h.rings;
     var positions = [], colors = [], indices = [], uvs = [];
     var cHull = color(P.hull), cRust = color(P.rust), cDark = color(P.dark);
@@ -250,19 +382,20 @@
     for (var i = 0; i < rings; i++) {
       var t = i / (rings - 1);
       var x = -h.length / 2 + t * h.length;
-      var r = radiusAt(x);
-      if (x > h.rustBand[0] && x < h.rustBand[1]) tmp.copy(cRust);
-      else if (x < -171) tmp.copy(cDark);
+      var sec = sectionAt(f, x);
+      if (x > f.rustBand[0] && x < f.rustBand[1]) tmp.copy(cRust);
+      else if (x < -195) tmp.copy(cDark);
       else tmp.copy(cHull);
       for (var j = 0; j < ns; j++) {
-        var a = ang0() + j * Math.PI * 2 / ns;
-        positions.push(x, r * Math.cos(a), r * Math.sin(a));
-        uvs.push(t * 3, j / ns); // 沿舰长重复 3 次，沿周向 1 次
-        // 顶点色抖动：让相邻装甲面产生明暗差，模拟瓦片拼接
+        var a = (j + 0.5) / ns * Math.PI * 2;
+        var pt = sectionPoint(a, sec.ry, sec.rz, sec.shape);
+        positions.push(x, pt[0], pt[1]);
+        uvs.push(t * 3, j / ns);
         var sh = 1 + (hash(i * 31.7 + j * 17.3) - 0.5) * h.shadeJitter;
         colors.push(tmp.r * sh, tmp.g * sh, tmp.b * sh);
       }
     }
+    // 绕序沿用已验证的放样索引，保证法线朝外
     for (var s = 0; s < rings - 1; s++) {
       for (var p = 0; p < ns; p++) {
         var p2 = (p + 1) % ns;
@@ -284,8 +417,7 @@
         else indices.push(center, base + q, base + q2);
       }
     }
-    cap(0, true);
-    cap(rings - 1, false);
+    cap(0, true); cap(rings - 1, false);
 
     var geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
@@ -296,291 +428,257 @@
     var hullParams = {
       vertexColors: true,
       metalness: matMetalness != null ? matMetalness : C.material.metalness,
-      roughness: 0.5,
-      flatShading: true
+      roughness: 0.5, flatShading: true
     };
     var tex = getPanelTexture();
     if (tex) hullParams.map = tex;
     var heatStore = { heat: currentHeat, damage: currentDamage };
     g.userData.heatStore = heatStore;
     var mesh = new T.Mesh(geo, makeHeatMaterial(hullParams, heatStore, h.length));
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.castShadow = true; mesh.receiveShadow = true;
     g.add(mesh);
 
+    // 脊背分层装甲脊：让轮廓不再是一根光管
+    var spineMat = paint(P.ti), darkMat = paint(P.dark);
+    (f.spine || []).forEach(function (sp, si) {
+      var sec = sectionAt(f, sp.x);
+      var y = sec.ry * 0.92;
+      box(g, sp.l, sp.h, sp.w, sp.x, y + sp.h * 0.4, 0, spineMat);
+      box(g, sp.l * 0.72, sp.h * 0.45, sp.w * 1.25, sp.x, y + sp.h * 0.95, 0, darkMat);
+      for (var k = -1; k <= 1; k++) {
+        box(g, 4, sp.h * 1.1, sp.w * 0.24, sp.x + k * sp.l * 0.28, y + sp.h * 0.5, 0, paint(P.rust));
+      }
+      if (si === 0) line(g, [new T.Vector3(sp.x - sp.l * 0.5, y + sp.h, 0), new T.Vector3(sp.x + sp.l * 0.5, y + sp.h, 0)], P.glow, 0.35);
+    });
+
     // 装甲缝：每隔若干环勾一圈截面轮廓
-    for (var k = h.plateEvery; k < rings - 1; k += h.plateEvery) {
-      var kt = k / (rings - 1);
-      var kx = -h.length / 2 + kt * h.length;
-      var kr = radiusAt(kx) * 1.003;
+    for (var k2 = h.plateEvery; k2 < rings - 1; k2 += h.plateEvery) {
+      var kx = -h.length / 2 + k2 / (rings - 1) * h.length;
+      var ksec = sectionAt(f, kx);
       var pts = [];
-      for (var q = 0; q < ns; q++) {
-        var ka = ang0() + q * Math.PI * 2 / ns;
-        pts.push(new T.Vector3(kx, kr * Math.cos(ka), kr * Math.sin(ka)));
+      for (var q2 = 0; q2 < ns; q2++) {
+        var ka = (q2 + 0.5) / ns * Math.PI * 2;
+        var kp = sectionPoint(ka, ksec.ry * 1.006, ksec.rz * 1.006, ksec.shape);
+        pts.push(new T.Vector3(kx, kp[0], kp[1]));
       }
       pts.push(pts[0].clone());
-      line(g, pts, P.black, 0.55);
+      line(g, pts, P.black, 0.5);
     }
     return g;
   }
 
-  /* ---------- 装甲环箍 ---------- */
+  /* ---------- 装甲环箍：贴合超椭圆截面 ---------- */
   function buildBands() {
-    var g = new T.Group();
-    var mat = paint(P.ti);
-    C.bands.xs.forEach(function (x) {
-      var r = radiusAt(x) + C.bands.grow;
-      alongX(g, r, r, C.bands.width, segs() * 2, x, 0, 0, mat, true);
+    var g = new T.Group(), f = form(), mat = paint(P.tiLight), dark = paint(P.dark);
+    (f.bands || []).forEach(function (x) {
+      var sec = sectionAt(f, x), ns = segs() * 2, pts = [];
+      for (var i = 0; i < ns; i++) {
+        var a = (i + 0.5) / ns * Math.PI * 2;
+        var p = sectionPoint(a, sec.ry + 1.6, sec.rz + 1.6, sec.shape);
+        pts.push(new T.Vector3(x, p[0], p[1]));
+      }
+      line(g, pts.concat([pts[0].clone()]), P.black, 0.7);
+      for (var j = 0; j < 4; j++) {
+        var aj = (j + 0.5) / 4 * Math.PI * 2;
+        var pj = sectionPoint(aj, sec.ry * 0.98, sec.rz * 0.98, sec.shape);
+        var b = box(g, 5.5, 3.2, 4.0, x, pj[0], pj[1], j % 2 ? dark : mat);
+        b.rotation.x = aj;
+      }
     });
     return g;
   }
 
-  /* ---------- 表面细节：装甲块环列 + 大模块 + 天线 + 传感器 + 管线 ---------- */
+  /* ---------- 表面装甲瓦 / 管线 / 传感器 / 舰级特色结构 ---------- */
   function buildSurface() {
-    var g = new T.Group();
-    var S = C.surface;
-    var ns = segs();
-
-    // 环列装甲块：每列绕一圈铺满，尺寸带确定性抖动
-    S.rows.forEach(function (row) {
-      var r = radiusAt(row.x);
-      for (var j = 0; j < ns; j++) {
-        var a = ang0() + j * Math.PI * 2 / ns;
-        var w = row.w * (0.8 + 0.4 * hash(row.x * 0.13 + j * 2.7));
-        var hh = row.h * (0.85 + 0.3 * hash(row.x * 0.07 + j * 5.1));
-        var m = box(g, row.l, hh, w,
-          row.x, (r + hh * 0.45) * Math.cos(a), (r + hh * 0.45) * Math.sin(a),
-          paint(P[row.mat] || P.ti));
-        m.rotation.x = a;
+    var g = new T.Group(), f = form();
+    var matTi = paint(P.ti), matDark = paint(P.dark), matRust = paint(P.rust);
+    var matLight = paint(P.tiLight), pipeMat = paint(P.ti);
+    var count = f.tiles || 8;
+    var x0 = -175, x1 = 165;
+    for (var i = 0; i < count; i++) {
+      var x = x0 + (i + 0.5) / count * (x1 - x0);
+      var sec = sectionAt(f, x);
+      var mat = i % 3 === 0 ? matRust : i % 3 === 1 ? matDark : matTi;
+      var l = (x1 - x0) / count * (0.52 + hash(i * 7.1) * 0.22);
+      for (var k = 0; k < 4; k++) {
+        var a = (k + 0.5) / 4 * Math.PI * 2;
+        var pt = sectionPoint(a, sec.ry * 0.94, sec.rz * 0.94, sec.shape);
+        var tile = box(g, l, 2.0 + hash(i * 13 + k) * 1.2, 4.5 + hash(i * 5 + k) * 2, x, pt[0], pt[1], mat);
+        tile.rotation.x = a;
       }
-    });
-
-    // 大型装甲舱段模块
-    S.modules.forEach(function (mod) {
-      var r = radiusAt(mod.x), a = mod.a * Math.PI / 180;
-      var m = box(g, mod.l, mod.h, mod.w,
-        mod.x, (r + mod.h * 0.5) * Math.cos(a), (r + mod.h * 0.5) * Math.sin(a),
-        paint(P.ti, { metalness: 0.8, roughness: 0.4 }));
-      m.rotation.x = a;
-      // 模块上的两道加强凸筋
-      [-0.28, 0.28].forEach(function (f) {
-        var rib = box(g, 1.6, mod.h + 0.5, mod.w * 0.94,
-          mod.x + f * mod.l, (r + mod.h * 0.5) * Math.cos(a), (r + mod.h * 0.5) * Math.sin(a),
-          paint(P.dark));
-        rib.rotation.x = a;
-      });
-    });
-
-    // 天线
-    S.antennas.forEach(function (an) {
-      var r = radiusAt(an.x), a = an.a * Math.PI / 180;
-      var dir = new T.Vector3(0, Math.cos(a), Math.sin(a));
-      var base = new T.Vector3(an.x, r * Math.cos(a), r * Math.sin(a));
-      var ant = new T.Mesh(new T.CylinderGeometry(0.42, 0.9, an.len, 6),
-        paint(P.tiLight, { metalness: 0.85, roughness: 0.3 }));
-      ant.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
-      ant.position.copy(base).addScaledVector(dir, an.len / 2);
-      g.add(ant);
-      var tip = new T.Mesh(new T.SphereGeometry(0.65, 6, 5), glowPaint(P.navWhite));
-      tip.position.copy(base).addScaledVector(dir, an.len);
-      g.add(tip);
-    });
-
-    // 传感器贴片
-    S.sensors.forEach(function (sn) {
-      var r = radiusAt(sn.x), a = sn.a * Math.PI / 180;
-      var dir = new T.Vector3(0, Math.cos(a), Math.sin(a));
-      var base = new T.Vector3(sn.x, r * Math.cos(a), r * Math.sin(a));
-      var plate = new T.Mesh(new T.CylinderGeometry(2.6, 3.0, 0.8, 12), paint(P.dark, { roughness: 0.6 }));
-      plate.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
-      plate.position.copy(base).addScaledVector(dir, 0.4);
-      g.add(plate);
-      var eye = new T.Mesh(new T.CircleGeometry(1.3, 10), glowPaint(P.glow, 0.85));
-      eye.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), dir);
-      eye.position.copy(base).addScaledVector(dir, 0.9);
-      g.add(eye);
-    });
-
-    // 纵向管线
-    var pipeMat = paint(P.ti, { metalness: 0.85, roughness: 0.35 });
-    var midX = (C.pipes.from + C.pipes.to) / 2;
-    var len = C.pipes.to - C.pipes.from;
-    C.pipes.angles.forEach(function (deg) {
-      var a = deg * Math.PI / 180;
-      alongX(g, C.pipes.radius, C.pipes.radius, len, 6,
-        midX, C.pipes.dist * Math.cos(a), C.pipes.dist * Math.sin(a), pipeMat, true);
-    });
-    return g;
-  }
-
-  /* ---------- 四片辐射散热翼 ---------- */
-  function buildRadiators() {
-    var g = new T.Group();
-    var rr = C.radiators;
-    var panelMat = paint(P.ti, { metalness: 0.55, roughness: 0.62, side: T.DoubleSide });
-    var frameMat = paint(P.dark, { metalness: 0.7, roughness: 0.5 });
-    var glowMat = glowPaint(P.glow, rr.glow, true);
-    var c0 = rr.chord0 / 2, c1 = rr.chord1 / 2;
-
-    rr.angles.forEach(function (deg) {
-      var a = deg * Math.PI / 180;
-      var pivot = new T.Group();
-      pivot.position.set(rr.x, 0, 0);
-      pivot.rotation.x = a; // 本地 Y 轴指向径向
-      g.add(pivot);
-
-      // 梯形散热板：内缘宽、外缘窄
-      var geo = new T.BufferGeometry();
-      geo.setAttribute('position', new T.Float32BufferAttribute([
-        -c0, rr.r0, 0, c0, rr.r0, 0, c1, rr.r1, 0,
-        -c0, rr.r0, 0, c1, rr.r1, 0, -c1, rr.r1, 0
-      ], 3));
-      geo.computeVertexNormals();
-      var panel = new T.Mesh(geo, panelMat);
-      panel.castShadow = true;
-      pivot.add(panel);
-
-      // 四边加强框
-      function frameBar(x1, y1, x2, y2) {
-        var dx = x2 - x1, dy = y2 - y1;
-        var len = Math.sqrt(dx * dx + dy * dy);
-        var bar = new T.Mesh(new T.BoxGeometry(len, 1.4, rr.thickness * 2), frameMat);
-        bar.position.set((x1 + x2) / 2, (y1 + y2) / 2, 0);
-        bar.rotation.z = Math.atan2(dy, dx);
-        pivot.add(bar);
-      }
-      frameBar(-c0, rr.r0, c0, rr.r0);
-      frameBar(-c1, rr.r1, c1, rr.r1);
-      frameBar(-c0, rr.r0, -c1, rr.r1);
-      frameBar(c0, rr.r0, c1, rr.r1);
-
-      // 横向加强筋
-      rr.ribs.forEach(function (f) {
-        var y = rr.r0 + (rr.r1 - rr.r0) * f;
-        var chord = rr.chord0 + (rr.chord1 - rr.chord0) * f;
-        var rib = new T.Mesh(new T.BoxGeometry(chord, 1.2, rr.thickness * 1.8), frameMat);
-        rib.position.y = y;
-        pivot.add(rib);
-      });
-
-      // 外缘冷色发光条
-      var edge = new T.Mesh(new T.BoxGeometry(rr.chord1 * 0.96, 0.7, rr.thickness * 1.5), glowMat);
-      edge.position.y = rr.r1;
-      pivot.add(edge);
-    });
-    return g;
-  }
-
-  /* ---------- 尾部主推进组 ---------- */
-  function buildEngine() {
-    var g = new T.Group();
-    var e = C.engine;
-    var shroudMat = paint(P.tungsten, { metalness: 0.85, roughness: 0.35 });
-    var innerMat = paint(P.black, { roughness: 0.9 });
-    var ringMat = paint(P.ti, { metalness: 0.8, roughness: 0.3 });
-
-    // 主喷口
-    alongX(g, e.mainR, e.mainR * 1.08, e.mainLen, 32,
-      e.x - e.mainLen / 2, 0, 0, shroudMat, true);
-    alongX(g, e.mainR * 0.94, e.mainR * 0.94, e.mainLen * 1.25, 32,
-      e.x - e.mainLen * 0.55, 0, 0, innerMat, true);
-
-    // 喷口环形箍
-    var torus = new T.Mesh(new T.TorusGeometry(e.torusR, e.torusTube, 10, 48), ringMat);
-    torus.rotation.y = Math.PI / 2;
-    torus.position.set(e.x + 1, 0, 0);
-    g.add(torus);
-
-    // 六具辅喷口，环绕布置
-    for (var i = 0; i < e.ringCount; i++) {
-      var a = i * Math.PI * 2 / e.ringCount;
-      alongX(g, e.ringR, e.ringR * 1.1, e.mainLen * 0.9, 14,
-        e.x - e.mainLen * 0.45, e.ringDist * Math.cos(a), e.ringDist * Math.sin(a),
-        shroudMat, true);
     }
-
-    // 艉部散热片组（三圈，每圈六片）
-    var finMat = paint(P.ti, { metalness: 0.8, roughness: 0.4 });
-    [-238, -214, -190].forEach(function (x) {
-      for (var k = 0; k < 6; k++) {
-        var fa = k * Math.PI / 3;
-        var fin = box(g, 1.3, 1.1, 5.4, x, 9.2 * Math.cos(fa), 9.2 * Math.sin(fa), finMat);
-        fin.rotation.x = fa;
+    // 外露纵向管线
+    for (var p = 0; p < (f.pipes || 0); p++) {
+      var ang = (p + 0.5) / (f.pipes || 1) * Math.PI * 2;
+      var pts = [];
+      for (var s = 0; s <= 12; s++) {
+        var px = -160 + s / 12 * 290;
+        var ps = sectionAt(f, px);
+        var pp = sectionPoint(ang, ps.ry * 1.03, ps.rz * 1.03, ps.shape);
+        pts.push(new T.Vector3(px, pp[0], pp[1]));
       }
+      for (var q = 0; q < pts.length - 1; q++) strut(g, pts[q], pts[q + 1], 1.1, pipeMat);
+    }
+    // 传感器与天线
+    var sensorMat = glowPaint(P.glow, 0.9);
+    [-130, -20, 90, 175].forEach(function (sx, idx) {
+      var ss = sectionAt(f, sx);
+      var a = idx % 2 ? 0.9 : -0.9;
+      var sp = sectionPoint(a, ss.ry * 0.98, ss.rz * 0.98, ss.shape);
+      var rod = new T.Vector3(sx, sp[0], sp[1]);
+      var tip = rod.clone().add(new T.Vector3(idx % 2 ? 6 : -6, idx % 2 ? 16 : -14, 0));
+      strut(g, rod, tip, 0.8, matLight);
+      var bulb = new T.Mesh(new T.OctahedronGeometry(1.6, 0), sensorMat);
+      bulb.position.copy(tip); g.add(bulb);
     });
 
-    // 核心发光锥
-    var coreGeo = new T.ConeGeometry(e.coreR, 14, 10);
-    coreGeo.rotateZ(Math.PI / 2); // 锥尖朝 -X
-    var core = new T.Mesh(coreGeo, glowPaint(P.engine));
-    core.position.set(e.x - 9, 0, 0);
-    g.add(core);
+    // 电子战舰：大型碟形天线
+    if (f.dish) {
+      var dishGeo = new T.SphereGeometry(20, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.34);
+      dishGeo.rotateX(Math.PI / 2);
+      var dish = new T.Mesh(dishGeo, paint(P.tiLight, { side: T.DoubleSide }));
+      dish.position.set(60, 22, 0); dish.rotation.z = -0.25; g.add(dish);
+      strut(g, new T.Vector3(60, 5, 0), new T.Vector3(60, 20, 0), 1.6, matDark);
+      var feed = new T.Mesh(new T.SphereGeometry(2.2, 8, 6), glowPaint(P.glow));
+      feed.position.set(78, 26, 0); g.add(feed);
+    }
+    // 补给艇：外置储罐组
+    if (f.drums) {
+      [-1, 1].forEach(function (sgn) {
+        for (var i = 0; i < 3; i++) {
+          var dx = -110 + i * 95;
+          var ds = sectionAt(f, dx);
+          var dy = sgn * ds.ry * 0.8, dz = sgn * ds.rz * 0.72;
+          alongX(g, 10, 10, 68, 10, dx, dy, dz, i % 2 ? matTi : matRust);
+          alongX(g, 11.5, 11.5, 3, 10, dx - 34, dy, dz, matDark);
+          alongX(g, 11.5, 11.5, 3, 10, dx + 34, dy, dz, matDark);
+        }
+      });
+    }
+    // 刺蜂：导弹挂架
+    if (f.missiles) {
+      [-1, 1].forEach(function (sgn) {
+        box(g, 90, 2.4, 2.4, -10, 0, sgn * 20, matDark);
+        for (var i = 0; i < 3; i++) {
+          alongX(g, 1.4, 1.4, 26, 6, -30 + i * 30, 0, sgn * 20, matRust);
+        }
+      });
+    }
+    // 盾蜂：环形护盾发生器
+    if (f.shieldRing) {
+      var ring = new T.Mesh(new T.TorusGeometry(42, 1.6, 6, 24), paint(P.tiLight));
+      ring.rotation.y = Math.PI / 2; ring.position.set(-10, 0, 0); g.add(ring);
+      for (var j = 0; j < 4; j++) {
+        var a2 = j / 4 * Math.PI * 2;
+        strut(g, new T.Vector3(-10, 0, 0), new T.Vector3(-10, Math.cos(a2) * 42, Math.sin(a2) * 42), 1.2, matDark);
+      }
+    }
+    return g;
+  }
 
-    // 尾焰
-    var plumeGeo = new T.ConeGeometry(e.plumeRad, e.plumeLen, 20, 1, true);
+  /* ---------- 桁架式辐射散热阵列（取代旧平板） ---------- */
+  function buildRadiators() {
+    var g = new T.Group(), f = form(), r = f.rad;
+    if (!r) return g;
+    var frame = paint(P.ti), dark = paint(P.dark), finMat = paint(P.rust);
+    var edgeMat = glowPaint(P.glow, 0.55, true);
+    for (var a = 0; a < r.angles.length; a++) {
+      var ang = r.angles[a] * Math.PI / 180;
+      var cy = Math.cos(ang), cz = Math.sin(ang);
+      var dir = new T.Vector3(0, cy, cz);
+      var tan = new T.Vector3(0, -cz, cy);
+      var wing = new T.Group();
+      wing.position.x = r.x;
+      g.add(wing);
+
+      function pt(rad, chord) {
+        var sweep = r.swept ? -(rad - r.r0) * 0.35 : 0;
+        return dir.clone().multiplyScalar(rad).add(tan.clone().multiplyScalar(chord)).add(new T.Vector3(sweep, 0, 0));
+      }
+      // 前后主梁 + 内缘根部 + 外缘端梁
+      strut(wing, pt(r.r0, -r.chord0 * 0.5), pt(r.r1, -r.chord1 * 0.5), 1.9, frame);
+      strut(wing, pt(r.r0, r.chord0 * 0.5), pt(r.r1, r.chord1 * 0.5), 1.9, frame);
+      strut(wing, pt(r.r0, -r.chord0 * 0.5), pt(r.r0, r.chord0 * 0.5), 2.4, dark);
+      strut(wing, pt(r.r1, -r.chord1 * 0.5), pt(r.r1, r.chord1 * 0.5), 1.4, frame);
+      // 散热片阵列 + 横向加强筋
+      var fins = r.fins || 7;
+      for (var i = 1; i <= fins; i++) {
+        var t = i / (fins + 1);
+        var rad = r.r0 + (r.r1 - r.r0) * t;
+        var cw = (r.chord0 + (r.chord1 - r.chord0) * t) * 0.92;
+        strut(wing, pt(rad, -cw * 0.5), pt(rad, cw * 0.5), i % 3 === 0 ? 1.5 : 0.85, i % 3 === 0 ? dark : finMat);
+      }
+      strut(wing, pt(r.r1, -r.chord1 * 0.45), pt(r.r1, r.chord1 * 0.45), 0.5, edgeMat);
+      strut(wing, new T.Vector3(22, 0, 0), pt(r.r0, 0), 2.6, dark);
+      strut(wing, new T.Vector3(-22, 0, 0), pt(r.r0, 0), 2.6, dark);
+    }
+    return g;
+  }
+
+  /* ---------- 尾部环状聚变推进组 ---------- */
+  function buildEngine() {
+    var g = new T.Group(), f = form(), e = f.engine;
+    var tungsten = paint(P.tungsten), dark = paint(P.black), ringMat = paint(P.tiLight);
+    var mainLen = e.mainLen || 4.6;
+    alongX(g, e.mainR, e.mainR * 1.08, mainLen, 24, -242, 0, 0, tungsten);
+    alongX(g, e.mainR * 0.92, e.mainR * 0.92, mainLen * 1.3, 24, -243.5, 0, 0, dark, true);
+    var torus = new T.Mesh(new T.TorusGeometry(e.torusR, 2.4, 8, 28), ringMat);
+    torus.rotation.y = Math.PI / 2; torus.position.x = -240; g.add(torus);
+    for (var i = 0; i < e.ringCount; i++) {
+      var a = i / e.ringCount * Math.PI * 2;
+      var y = Math.cos(a) * e.ringDist, z = Math.sin(a) * e.ringDist;
+      alongX(g, 3.4, 3.9, mainLen * 0.9, 12, -240, y, z, tungsten);
+      alongX(g, 2.8, 2.8, 1.0, 12, -243, y, z, glowPaint(P.engine, 0.85));
+      strut(g, new T.Vector3(-220, y * 0.6, z * 0.6), new T.Vector3(-239, y, z), 1.0, paint(P.ti));
+    }
+    var coreGeo = new T.ConeGeometry(e.mainR * 0.42, e.plumeLen * 0.55, 12);
+    coreGeo.rotateZ(Math.PI / 2); // 锥尖朝 -X
+    var core = new T.Mesh(coreGeo, glowPaint(P.engine, 0.82, true));
+    core.position.x = -244 - e.plumeLen * 0.27; g.add(core);
+    var plumeGeo = new T.ConeGeometry(e.mainR * 0.8, e.plumeLen, 12, 1, true);
     plumeGeo.rotateZ(Math.PI / 2);
     var plume = new T.Mesh(plumeGeo, glowPaint(P.engine, 0.22, true));
-    plume.position.set(e.x - e.plumeLen / 2, 0, 0);
-    g.add(plume);
-
+    plume.position.x = -244 - e.plumeLen * 0.5; g.add(plume);
     if (engineLightsOn) {
       var lamp = new T.PointLight(P.engine, 2.2, 180);
-      lamp.position.set(e.x - 6, 0, 0);
-      g.add(lamp);
+      lamp.position.set(-250, 0, 0); g.add(lamp);
     }
     return g;
   }
 
   /* ---------- 舰艏主炮塔 ---------- */
   function buildMainTurret() {
-    var g = new T.Group();
-    var mt = C.mainTurret;
-    var r = radiusAt(mt.x);
-    var pivot = new T.Group();
-    pivot.position.set(mt.x, r, 0); // 坐在舰艏段顶部
-    g.add(pivot);
-
-    var base = new T.Mesh(new T.CylinderGeometry(mt.baseR, mt.baseR * 1.18, mt.baseH, 12), paint(P.tiLight));
-    base.position.y = mt.baseH / 2;
-    base.castShadow = true;
-    pivot.add(base);
-
-    box(pivot, mt.bodyL, mt.bodyH, mt.bodyW, 0, mt.baseH + mt.bodyH / 2, 0, paint(P.tiLight));
-
-    var barrelMat = paint(P.tiLight, { metalness: 0.85, roughness: 0.32 });
-    [-mt.gap / 2, mt.gap / 2].forEach(function (z) {
-      alongX(pivot, mt.barrelR, mt.barrelR * 1.05, mt.barrelL, 12,
-        mt.bodyL / 2 + mt.barrelL / 2, mt.baseH + mt.bodyH * 0.5, z, barrelMat, false);
-    });
-    // 光学瞄具
-    var sight = new T.Mesh(new T.SphereGeometry(1.1, 10, 8), glowPaint(P.warn));
-    sight.position.set(-mt.bodyL * 0.2, mt.baseH + mt.bodyH + 0.6, 0);
-    pivot.add(sight);
+    var g = new T.Group(), f = form(), t = f.turret;
+    if (!t) return g;
+    var baseMat = paint(P.tiLight), bodyMat = paint(P.ti), barrelMat = paint(P.dark);
+    var sec = sectionAt(f, t.x);
+    var y = sec.ry * 0.55, bodyL = t.bodyL || 11;
+    var pedestal = new T.Mesh(new T.CylinderGeometry(t.bodyW * 0.62, t.bodyW * 0.82, 4.5, 8), baseMat);
+    pedestal.position.set(t.x, y, 0); g.add(pedestal);
+    box(g, bodyL, t.bodyW * 0.42, t.bodyW * 1.1, t.x + 2, y + 3.2, 0, bodyMat);
+    var gap = t.count > 1 ? t.bodyW * 0.28 : 0;
+    for (var i = 0; i < t.count; i++) {
+      var z = t.count > 1 ? (i === 0 ? -gap : gap) : 0;
+      alongX(g, 1.35, 1.55, t.barrelL, 10, t.x + bodyL * 0.5 + t.barrelL * 0.5, y + 3.2, z, barrelMat);
+      alongX(g, 2.0, 2.0, 3.2, 10, t.x + bodyL * 0.5 + t.barrelL * 0.85, y + 3.2, z, baseMat);
+    }
+    var sight = new T.Mesh(new T.SphereGeometry(1.1, 8, 6), glowPaint(P.warn));
+    sight.position.set(t.x, y + 3.2 + t.bodyW * 0.25, 0); g.add(sight);
     return g;
   }
 
   /* ---------- 近防炮 ---------- */
   function buildCiws() {
-    var g = new T.Group();
-    var cw = C.ciws;
-    var bodyMat = paint(P.tiLight);
-    var barrelMat = paint(P.tiLight, { metalness: 0.85, roughness: 0.32 });
-
-    cw.units.forEach(function (u) {
-      var r = radiusAt(u.x);
-      var a = u.angle * Math.PI / 180;
-      var pivot = new T.Group();
-      pivot.position.set(u.x, r * Math.cos(a), r * Math.sin(a));
-      g.add(pivot);
-
-      var base = new T.Mesh(new T.CylinderGeometry(cw.baseR, cw.baseR * 1.2, cw.baseH, 10), bodyMat);
-      base.position.y = cw.baseH / 2;
-      pivot.add(base);
-      box(pivot, 5.6, 3.2, 4.6, 0, cw.baseH + 1.6, 0, bodyMat);
-
-      [-cw.gap / 2, cw.gap / 2].forEach(function (z) {
-        alongX(pivot, cw.barrelR, cw.barrelR * 1.1, cw.barrelL, 8,
-          3.2, cw.baseH + 1.8, z, barrelMat, false);
+    var g = new T.Group(), f = form();
+    var baseMat = paint(P.tiLight), barrelMat = paint(P.dark);
+    (f.ciws || []).forEach(function (u) {
+      var x = u[0], ang = u[1] * Math.PI / 180;
+      var sec = sectionAt(f, x);
+      var pt = sectionPoint(ang, sec.ry * 0.94, sec.rz * 0.94, sec.shape);
+      var base = new T.Mesh(new T.CylinderGeometry(3.2, 3.8, 2.2, 8), baseMat);
+      base.position.set(x, pt[0], pt[1]); base.rotation.x = ang; g.add(base);
+      [-1, 1].forEach(function (sgn) {
+        alongX(g, 0.5, 0.6, 14, 6, x + 7, pt[0] + sgn * 0.9, pt[1], barrelMat);
       });
     });
     return g;
@@ -588,67 +686,191 @@
 
   /* ---------- RCS 姿控喷口 ---------- */
   function buildRcs() {
-    var g = new T.Group();
-    var rc = C.rcs;
-    var mat = paint(P.dark, { metalness: 0.5, roughness: 0.7 });
-    var glow = glowPaint(P.glow, 0.55);
-
-    rc.units.forEach(function (u) {
-      var dir = new T.Vector3().fromArray(u.dir).normalize();
-      var pivot = new T.Group();
-      pivot.position.set(u.x, u.y || 0, u.z || 0);
-      pivot.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
-      g.add(pivot);
-
-      // 喷口管
-      var body = new T.Mesh(new T.CylinderGeometry(rc.size * 0.42, rc.size * 0.55, rc.size, 8, 1, true), mat);
-      body.position.y = rc.size * 0.5;
-      pivot.add(body);
-      // 喷口内的发光面
-      var face = new T.Mesh(new T.CircleGeometry(rc.size * 0.42, 10), glow);
-      face.rotation.x = -Math.PI / 2; // 默认法线 +Z，转到 +Y
-      face.position.y = rc.size;
-      pivot.add(face);
+    var g = new T.Group(), f = form();
+    var mat = paint(P.tiLight), glow = glowPaint(P.glow, 0.7);
+    [-120, 110].forEach(function (x) {
+      var s = sectionAt(f, x);
+      [-1, 1].forEach(function (sgn) {
+        var y = sgn * s.ry * 0.98;
+        box(g, 3, 1.6, 3, x, y, 0, mat);
+        var face = new T.Mesh(new T.PlaneGeometry(2.2, 2.2), glow);
+        face.position.set(x, y + sgn * 0.9, 0);
+        face.rotation.x = sgn > 0 ? -Math.PI / 2 : Math.PI / 2;
+        g.add(face);
+      });
     });
     return g;
+  }
+
+  /* ---------- 环绕式姿控 / 反推喷嘴（4~6 个独立可调部件） ----------
+     坐标：模型 +X 舰艏 / -X 舰艉，+Z 与 -Z 为左右舷。
+     每个喷嘴以自身局部 +X 为喷口排气方向，整体不参与 mergeStatic，
+     外部可通过 parts.nozzles.children[i] 或 opts.nozzleConfig 单独调整。 */
+  function nozzleMounts(f) {
+    var L = C.hull.length;
+    var r = f.rad || { x: -100, chord0: 40, angles: [90, 270] };
+    var radHalf = (r.chord0 || 40) * 0.5 + 20;
+    var spans = (f.spine || []).map(function (sp) {
+      return [sp.x - sp.l * 0.5 - 10, sp.x + sp.l * 0.5 + 10];
+    });
+    function clearSpine(x, step) {
+      for (var pass = 0; pass < 8; pass++) {
+        var hit = spans.some(function (a) { return x >= a[0] && x <= a[1]; });
+        if (!hit) break;
+        x += step;
+      }
+      return x;
+    }
+    var aftX = Math.min(-0.38 * L, r.x - radHalf - 12);
+    aftX = clearSpine(aftX, -16);
+    var foreX = clearSpine(0.27 * L, 16);
+    var latX = 0.04 * L;
+    // 散热翼若沿 ±Z 展开，侧向喷嘴避开其 X 范围
+    var sideAngles = (r.angles || []).map(function (a) { return Math.abs(Math.sin(a * Math.PI / 180)); });
+    if (sideAngles.some(function (v) { return v > 0.9; }) && latX > r.x - radHalf && latX < r.x + radHalf) {
+      latX = r.x + radHalf + 16;
+    }
+    var off = 4.5;
+    var small = f === FORMS.drone || f === FORMS.shieldbee || f === FORMS.stinger;
+    // 前后两对沿背/腹对称外置，侧视清晰；中部一对沿左右舷对称外置，俯视清晰。
+    // 局部 +X 为排气方向：前对 +X（反推制动）、后对 -X（前进助推）、侧对 ±Z（横移）。
+    function mk(id, label, mount, x, sgn, dir, axis) {
+      var s = sectionAt(f, x);
+      var pos = axis === 'y' ? [x, sgn * (s.ry + off), 0] : [x, 0, sgn * (s.rz + off)];
+      var rad = Math.max(2.6, Math.min(8.6, Math.min(s.ry, s.rz) * 0.30));
+      return {
+        id: id, label: label, mount: mount, axis: axis,
+        pos: pos, dir: dir,
+        radius: rad, len: rad * 3.1,
+        size: 1, bracket: off + 3
+      };
+    }
+    var defs = [
+      mk('fore-dorsal', '前部背侧', 'fore', foreX, 1, [1, 0, 0], 'y'),
+      mk('fore-ventral', '前部腹侧', 'fore', foreX, -1, [1, 0, 0], 'y'),
+      mk('aft-dorsal', '后部背侧', 'aft', aftX, 1, [-1, 0, 0], 'y'),
+      mk('aft-ventral', '后部腹侧', 'aft', aftX, -1, [-1, 0, 0], 'y')
+    ];
+    if (!small) {
+      defs.push(
+        mk('mid-port', '中部左舷', 'mid', latX, 1, [0, 0, 1], 'z'),
+        mk('mid-starboard', '中部右舷', 'mid', latX, -1, [0, 0, -1], 'z')
+      );
+    }
+    return defs;
+  }
+
+  function buildNozzles() {
+    var g = new T.Group(), f = form(), defs = nozzleMounts(f);
+    g.name = 'nozzles';
+    g.userData.noMerge = true;   // 独立部件，禁止合并进静态网格
+    var matTi = paint(P.ti), matLight = paint(P.tiLight), dark = paint(P.dark),
+      tungsten = paint(P.tungsten), glow = glowPaint(P.engine, 0.88, true);
+    var overrides = currentNozzleConfig;
+    var list = null;
+    if (Array.isArray(overrides)) {
+      list = {};
+      overrides.forEach(function (c) { if (c && c.id) list[c.id] = c; });
+      overrides = list;
+    }
+    var out = [];
+    defs.forEach(function (d) {
+      var n = new T.Group();
+      n.name = 'nozzle_' + d.id;
+      var pos = new T.Vector3(d.pos[0], d.pos[1], d.pos[2]);
+      var dir = new T.Vector3(d.dir[0], d.dir[1], d.dir[2]).normalize();
+      var q = new T.Quaternion().setFromUnitVectors(new T.Vector3(1, 0, 0), dir);
+      n.position.copy(pos);
+      n.quaternion.copy(q);
+      n.scale.setScalar(d.size);
+      n.userData = {
+        id: d.id, label: d.label, mount: d.mount, adjustable: true,
+        radius: d.radius, len: d.len,
+        basePos: d.pos.slice(), baseDir: d.dir.slice(), baseSize: d.size
+      };
+
+      //  attaches to hull: 把舰体连接点换算到喷嘴局部坐标，随喷嘴一起移动/旋转
+      var sec = sectionAt(f, d.pos[0]);
+      var hullPt = d.axis === 'y'
+        ? new T.Vector3(d.pos[0], Math.sign(pos.y) * sec.ry * 0.88, 0)
+        : new T.Vector3(d.pos[0], 0, Math.sign(pos.z) * sec.rz * 0.88);
+      var localHull = hullPt.clone().sub(pos).applyQuaternion(q.clone().invert());
+      strut(n, localHull, new T.Vector3(0, 0, 0), d.radius * 0.55, matTi);
+      // 喷口本体：喉部 + 扩张钟罩 + 外箍 + 发光内腔 + 短喷流
+      alongX(n, d.radius * 0.58, d.radius * 0.74, d.len * 0.52, 12, -d.len * 0.06, 0, 0, tungsten);
+      alongX(n, d.radius, d.radius * 0.70, d.len, 12, d.len * 0.44, 0, 0, dark, true);
+      alongX(n, d.radius * 1.04, d.radius * 1.04, d.len * 0.12, 12, d.len * 0.16, 0, 0, matLight);
+      var disc = new T.Mesh(new T.CircleGeometry(d.radius * 0.82, 12), glow);
+      disc.rotation.y = Math.PI / 2; disc.position.x = d.len * 0.94; n.add(disc);
+      var plumeGeo = new T.ConeGeometry(d.radius * 0.62, d.len * 0.85, 10);
+      plumeGeo.rotateZ(-Math.PI / 2); // 锥尖朝 +X
+      var plume = new T.Mesh(plumeGeo, glowPaint(P.engine, 0.26, true));
+      plume.position.x = d.len * 0.94 + d.len * 0.42; n.add(plume);
+
+      if (overrides && overrides[d.id]) {
+        setNozzle(n, overrides[d.id]);
+      }
+      g.add(n);
+      out.push(n);
+    });
+    g.userData.nozzles = out;
+    return g;
+  }
+
+  /* 单独调整某个喷嘴：支持 pos / dir / size 三种独立参数 */
+  function setNozzle(nozzle, cfg) {
+    if (!nozzle || !cfg) return;
+    if (cfg.pos) nozzle.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+    if (cfg.dir) nozzle.quaternion.setFromUnitVectors(new T.Vector3(1, 0, 0),
+      new T.Vector3(cfg.dir[0], cfg.dir[1], cfg.dir[2]).normalize());
+    if (cfg.size != null) nozzle.scale.setScalar(cfg.size);
   }
 
   /* ---------- 导航灯 ---------- */
   function buildLights() {
-    var g = new T.Group();
-    var L = C.lights;
-    L.units.forEach(function (u) {
-      var hex = P[u.c] || P.navWhite;
-      var lamp = new T.Mesh(new T.BoxGeometry(L.size, L.size, L.size), glowPaint(hex));
-      var y = u.y != null ? u.y : 0;
-      var z = u.z != null ? u.z : 0;
-      lamp.position.set(u.x, y, z);
-      g.add(lamp);
+    var g = new T.Group(), f = form();
+    var data = [
+      { x: 110, a: 1.45, c: 'navRed' }, { x: 110, a: -1.45, c: 'navGreen' },
+      { x: 220, a: 0, c: 'navWhite' }, { x: -180, a: 1.1, c: 'navRed' },
+      { x: -180, a: -1.1, c: 'navGreen' }
+    ];
+    data.forEach(function (d) {
+      var s = sectionAt(f, d.x);
+      var pt = sectionPoint(d.a, s.ry * 1.02, s.rz * 1.02, s.shape);
+      var m = new T.Mesh(new T.SphereGeometry(1.5, 6, 5), glowPaint(P[d.c], 0.95));
+      m.position.set(d.x, pt[0], pt[1]); g.add(m);
     });
     return g;
   }
 
-  /* ---------- 部件注册表 ---------- */
   var PARTS = [
     { key: 'hull', label: '装甲舰体', build: buildHull },
     { key: 'bands', label: '装甲环箍', build: buildBands },
-    { key: 'tiles', label: '装甲块与管线', build: buildSurface },
-    { key: 'radiators', label: '辐射散热翼', build: buildRadiators },
+    { key: 'tiles', label: '装甲瓦与管线', build: buildSurface },
+    { key: 'radiators', label: '辐射散热阵列', build: buildRadiators },
     { key: 'engine', label: '主推进组', build: buildEngine },
     { key: 'mainTurret', label: '主炮塔', build: buildMainTurret },
     { key: 'ciws', label: '近防炮', build: buildCiws },
     { key: 'rcs', label: '姿控喷口', build: buildRcs },
+    { key: 'nozzles', label: '环绕式姿控/制动喷嘴', build: buildNozzles },
     { key: 'lights', label: '导航灯', build: buildLights }
   ];
 
-  /* 按材质把静态网格合并为单一几何：draw call 从上百降到十几个。
-     代价是失去按部件单独开关的能力，仅用于同屏多舰的场合。 */
+  /* 按材质把静态网格合并为单一几何：draw call 从上百降到十几个 */
+  function isNoMerge(o, root) {
+    while (o && o !== root) {
+      if (o.userData && o.userData.noMerge) return true;
+      o = o.parent;
+    }
+    return false;
+  }
+
   function mergeStatic(root) {
     root.updateMatrixWorld(true);
     var invRoot = new T.Matrix4().copy(root.matrixWorld).invert();
     var byMat = new Map(), groups = [];
     root.traverse(function (o) {
-      if (!o.isMesh || o.isSprite) return;
+      if (!o.isMesh || o.isSprite || isNoMerge(o, root)) return;
       var list = byMat.get(o.material);
       if (!list) { list = []; byMat.set(o.material, list); groups.push({ mat: o.material, list: list }); }
       list.push(o);
@@ -672,54 +894,40 @@
           if (useColor) col.push(c.getX(i), c.getY(i), c.getZ(i));
           if (useUV) uvs.push(u.getX(i), u.getY(i));
         }
-        if (geo.index) {
-          for (var j = 0; j < geo.index.count; j++) idx.push(geo.index.getX(j) + off);
-        } else {
-          for (var k = 0; k < p.count; k++) idx.push(k + off);
-        }
-        off += p.count;
-        geo.dispose();
+        if (geo.index) { for (var j = 0; j < geo.index.count; j++) idx.push(geo.index.getX(j) + off); }
+        else { for (var k = 0; k < p.count; k++) idx.push(k + off); }
+        off += p.count; geo.dispose();
       });
       var merged = new T.BufferGeometry();
       merged.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       merged.setAttribute('normal', new T.Float32BufferAttribute(norm, 3));
       if (useColor) merged.setAttribute('color', new T.Float32BufferAttribute(col, 3));
       if (useUV) merged.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
-      merged.setIndex(idx);
-      merged.computeBoundingSphere();
+      merged.setIndex(idx); merged.computeBoundingSphere();
       var mesh = new T.Mesh(merged, grp.mat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = true; mesh.receiveShadow = true;
       grp.list.forEach(function (m) { if (m.parent) m.parent.remove(m); });
       root.add(mesh);
     });
   }
 
-  // 形态预设：按舰级裁剪部件，控制同屏对象数量
+  var FULL = ['hull', 'bands', 'tiles', 'radiators', 'engine', 'mainTurret', 'ciws', 'rcs', 'nozzles', 'lights'];
   var VARIANTS = {
-    capital: ['hull', 'bands', 'tiles', 'radiators', 'engine', 'mainTurret', 'ciws', 'rcs', 'lights'],
-    escort: ['hull', 'bands', 'tiles', 'radiators', 'engine', 'mainTurret', 'ciws', 'lights'],
-    drone: ['hull', 'engine', 'rcs'],
-    transport: ['hull', 'bands', 'engine', 'rcs', 'lights']
+    capital: FULL, lancer: FULL, bulwark: FULL,
+    escort: FULL, razor: FULL,
+    ewar: ['hull', 'bands', 'tiles', 'radiators', 'engine', 'ciws', 'rcs', 'nozzles', 'lights'],
+    drone: ['hull', 'bands', 'tiles', 'radiators', 'engine', 'mainTurret', 'rcs', 'nozzles'],
+    shieldbee: ['hull', 'bands', 'tiles', 'radiators', 'engine', 'mainTurret', 'rcs', 'nozzles'],
+    stinger: ['hull', 'bands', 'tiles', 'radiators', 'engine', 'mainTurret', 'rcs', 'nozzles'],
+    transport: ['hull', 'bands', 'tiles', 'radiators', 'engine', 'ciws', 'rcs', 'nozzles', 'lights']
   };
 
-  /* 构建整舰。
-     opts.visible       各 key 是否显示
-     opts.variant       capital | escort | drone | transport
-     opts.palette       配色覆盖（阵营涂装）
-     opts.scale         整体缩放
-     opts.segments      舰体截面边数（8 / 16）
-     opts.engineLights  是否带引擎点光源
-     opts.detail        是否绘制装甲缝等线框细节
-     opts.merge         是否按材质合并静态几何
-     opts.tintEmissive  按底色生成自发光强度
-     opts.metalness / opts.roughness  材质覆盖
-     返回 { group, parts }。 */
   function buildShip(opts) {
     opts = opts || {};
     var visible = opts.visible || {};
     var allow = opts.variant && VARIANTS[opts.variant] ? VARIANTS[opts.variant] : null;
     P = opts.palette ? Object.assign({}, C.palette, opts.palette) : C.palette;
+    currentForm = FORMS[opts.variant] || FORMS.capital;
     engineLightsOn = opts.engineLights !== false;
     lineDetailOn = opts.detail !== false;
     tintEmissive = opts.tintEmissive || 0;
@@ -728,6 +936,7 @@
     hullSegments = opts.segments || null;
     currentHeat = opts.heat || 0;
     currentDamage = opts.damage || 0;
+    currentNozzleConfig = opts.nozzleConfig || null;
 
     var root = new T.Group();
     var parts = {};
@@ -743,6 +952,7 @@
         root.userData.damageUniform = grp.userData.heatStore.damageUniform;
       }
     });
+    root.userData.nozzles = parts.nozzles ? parts.nozzles.userData.nozzles : [];
     if (opts.scale) root.scale.setScalar(opts.scale);
     if (opts.merge) mergeStatic(root);
     return {
@@ -752,5 +962,34 @@
     };
   }
 
-  global.ShipBuilder = { buildShip: buildShip, PARTS: PARTS };
+  /* 某舰型未缩放时的实际包围盒（模型坐标，含炮管、散热翼与引擎尾焰）。
+     渲染层据此把整舰长度换算成缩放，避免只用 hull.length=490 忽略外伸部件，
+     导致不同舰级相对 CLASSES.size 的实际长度偏差不一致。结果按舰型缓存。 */
+  var dimCache = {};
+  function modelSize(variant) {
+    var key = variant || 'capital';
+    if (dimCache[key]) return dimCache[key];
+    var b = buildShip({ variant: key, merge: true, engineLights: false, detail: false, segments: 8 });
+    b.group.updateMatrixWorld(true);
+    var box = new T.Box3().setFromObject(b.group);
+    var out = {
+      length: Math.max(1e-3, box.max.x - box.min.x),
+      width: Math.max(1e-3, box.max.z - box.min.z),
+      height: Math.max(1e-3, box.max.y - box.min.y),
+      minX: box.min.x, maxX: box.max.x
+    };
+    dimCache[key] = out;
+    return out;
+  }
+
+  var NOZZLE_LAYOUTS = {};
+  Object.keys(FORMS).forEach(function (k) { NOZZLE_LAYOUTS[k] = nozzleMounts(FORMS[k]); });
+
+  global.ShipBuilder = {
+    buildShip: buildShip, PARTS: PARTS, FORMS: FORMS, VARIANTS: VARIANTS, modelSize: modelSize,
+    NOZZLE_LAYOUTS: NOZZLE_LAYOUTS, setNozzle: setNozzle,
+    getNozzles: function (shipGroup) {
+      return shipGroup && shipGroup.userData && shipGroup.userData.nozzles ? shipGroup.userData.nozzles : [];
+    }
+  };
 })(window);

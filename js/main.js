@@ -9,17 +9,14 @@
   var sim = new Simulation();
   var renderer = new Renderer3D(canvas, labels);
   var ui = new UI(sim, renderer);
+  var game = new Game(sim, renderer, ui);
 
-  ui.onReset = function () {
-    sim.reset();
-    renderer.clearDynamic();
-    renderer.resumeAutoCam();   // 重置后回到自动取景，重新框住战场
-    ui.renderUi();
-  };
+  ui.onReset = function () { game.restart(); };
 
   document.getElementById('intro-btn').addEventListener('click', function () {
     intro.classList.add('is-hidden');
     renderer.playIntro();
+    game.startCampaign();
   });
 
   window.addEventListener('resize', function () { renderer.resize(); });
@@ -47,6 +44,8 @@
     lastSteps = steps;
     renderer.render(sim, dt);
     ui.update(sim, now, fps, lastSteps);
+    game.onStep(dt);
+    if (window.LaserControl) window.LaserControl.update(dt);
     requestAnimationFrame(frame);
   }
 
@@ -54,5 +53,5 @@
   requestAnimationFrame(frame);
 
   // 调试入口：可在控制台直接查看或修改推演状态
-  window.DEMO = { sim: sim, renderer: renderer, ui: ui };
+  window.DEMO = { sim: sim, renderer: renderer, ui: ui, game: game };
 })();

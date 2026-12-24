@@ -5,6 +5,51 @@
   var S = CONFIG.SCENE_SCALE;
   var BASE_OFFSET = { x: 0, y: 0, z: 0 };
 
+  // 舰船比例与防撞间距统一由 CONFIG.visualLength / CONFIG.flagshipLength 提供：
+  // 整舰实际包围盒长度（含炮管、散热翼与引擎尾焰）= lenPerSize × 舰级 size。
+  // 舰体明显小于占位/交战距离，避免 24,000 km 绕行圈里舰体互相穿插。
+  function shipLenOf(cls) { return CONFIG.visualLength(cls); }
+  function variantModelLen(variant) {
+    var dim = (global.ShipBuilder && ShipBuilder.modelSize) ? ShipBuilder.modelSize(variant) : null;
+    return dim && dim.length > 0 ? dim.length : SHIP.hull.length;
+  }
+  function modelScaleFor(variant, targetLen) {
+    return targetLen / variantModelLen(variant);
+  }
+
+  // 连续姿态：每艘舰保存上一帧舰艏/舰艙上向量，用最短弧把上向量随舰艏一起旋转
+  // （平行输运），不再每帧用世界 +Y 重建基——舰艏穿过 -Z 或接近垂直时都不会翻面。
+  var _shipFwd = new THREE.Vector3(), _shipX = new THREE.Vector3(), _shipY = new THREE.Vector3(), _shipQ = new THREE.Quaternion(), _shipMat = new THREE.Matrix4();
+  function setShipOrientation(entry, h) {
+    _shipFwd.set(h.x, h.y, h.z);
+    if (_shipFwd.lengthSq() < 1e-9) return;
+    _shipFwd.normalize();
+    if (!entry.fwd) {
+      entry.fwd = _shipFwd.clone();
+      entry.up = new THREE.Vector3(0, 1, 0);
+      if (Math.abs(entry.fwd.y) > 0.98) entry.up.set(0, 0, 1);
+    } else {
+      var dotf = Math.max(-1, Math.min(1, entry.fwd.dot(_shipFwd)));
+      if (dotf < 0.999999) {
+        _shipQ.setFromUnitVectors(entry.fwd, _shipFwd);
+        entry.up.applyQuaternion(_shipQ);
+      }
+      entry.fwd.copy(_shipFwd);
+    }
+    // 上向量对舰艏正交化，保证基矩阵严格正交
+    _shipY.copy(entry.up).addScaledVector(_shipFwd, -entry.up.dot(_shipFwd));
+    if (_shipY.lengthSq() < 1e-8) {
+      _shipY.set(0, 1, 0);
+      if (Math.abs(_shipFwd.y) > 0.98) _shipY.set(0, 0, 1);
+      _shipY.addScaledVector(_shipFwd, -_shipY.dot(_shipFwd));
+    }
+    _shipY.normalize();
+    entry.up.copy(_shipY);
+    _shipX.crossVectors(_shipY, _shipFwd).normalize();
+    _shipMat.makeBasis(_shipX, _shipY, _shipFwd);
+    entry.group.quaternion.setFromRotationMatrix(_shipMat);
+  }
+
   function scenePos(p) {
     return new THREE.Vector3(BASE_OFFSET.x + p.x * S, BASE_OFFSET.y + p.y * S, BASE_OFFSET.z + p.z * S);
   }
@@ -13,7 +58,7 @@
   function Renderer3D(canvas, labelLayer) {
     this.canvas = canvas;
     this.labelLayer = labelLayer;
-    // 2D HUD 标记层：复刻参考作品的战略符号（菱形基地 / 圆点舰船 + 标签框 + 数据）
+    // 2D HUD 标记层：复刻参考作品的战略符号（菱形旗舰 / 圆点舰船 + 标签框 + 数据）
     this.hudCanvas = document.getElementById('hud');
     this.hudCtx = this.hudCanvas ? this.hudCanvas.getContext('2d') : null;
     this.scene = new THREE.Scene();
@@ -32,7 +77,7 @@
     this.plumesEnabled = true;    // 喷流已启用：seed 改用数值 numId，不再污染 HDR 泛光链
     this.fxTime = 0;
 
-    // 初始中心偏向红方来向，让双方编队和基地能同时进画面
+    // 初始中心偏向红方来向，让双方编队和旗舰能同时进画面
     this.camTarget = new THREE.Vector3(-24, 0, 0);
     this.radius = 150;
     this.radiusTarget = 150;
@@ -240,46 +285,35 @@
     this.sunFlare = mesh;
   };
 
+  // 旗舰「光矛-Ⅶ」：不再是小行星基地，而是与舰队同场对射的巨型主力舰
   Renderer3D.prototype.buildBase = function () {
     var group = new THREE.Group();
-    var geo = new THREE.IcosahedronGeometry(6, 3);
-    var p = geo.attributes.position;
-    for (var i = 0; i < p.count; i++) {
-      var x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      var n = 1 + 0.13 * Math.sin(x * 2.3) * Math.cos(y * 1.9) + 0.07 * Math.sin(z * 3.1);
-      p.setXYZ(i, x * n, y * n * 0.86, z * n);
-    }
-    geo.computeVertexNormals();
-    var rock = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x4b5663, roughness: 0.92, metalness: 0.12, flatShading: true }));
-    group.add(rock);
-
-    // 穹顶与地下机库入口
-    var domeMat = new THREE.MeshStandardMaterial({ color: 0x8fa4b8, emissive: 0x213040, metalness: 0.6, roughness: 0.35 });
-    [[0, 5.1, 0], [3.6, 3.2, 1.8], [-3.2, -2.4, 3.1]].forEach(function (d) {
-      var dome = new THREE.Mesh(new THREE.SphereGeometry(1.15, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
-      dome.position.set(d[0], d[1], d[2]);
-      group.add(dome);
+    // 整舰长度 = 2.5 × 磐石级（主力舰）整舰长度，按 bulwark 实际包围盒换算缩放
+    var targetLen = CONFIG.flagshipLength();
+    var modelScale = modelScaleFor('bulwark', targetLen);
+    var model = ShipBuilder.buildShip({
+      scale: modelScale,
+      variant: 'bulwark',
+      segments: 20,
+      palette: FACTION_PALETTE.blue,
+      engineLights: false,
+      detail: true,
+      merge: true,
+      tintEmissive: 1.9,
+      metalness: 0.22,
+      roughness: 0.55,
+      heat: 0
     });
-    // 三座激光炮台
-    var gunMat = new THREE.MeshStandardMaterial({ color: 0xb9c6d4, metalness: 0.85, roughness: 0.28 });
-    [[0, 5.8, 0], [5.4, 1.2, 1.2], [-4.6, -1.4, -3.4]].forEach(function (d, i) {
-      var t = new THREE.Group();
-      t.add(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.46, 0.8, 8), gunMat));
-      var barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.5, 6), gunMat);
-      barrel.rotation.x = Math.PI / 2;
-      barrel.position.z = 0.7;
-      t.add(barrel);
-      t.position.set(d[0], d[1], d[2]);
-      t.rotation.y = i * 1.9;
-      group.add(t);
-    });
-    // 居住环
-    var ring = new THREE.Mesh(new THREE.TorusGeometry(8.2, 0.1, 6, 96), new THREE.MeshBasicMaterial({ color: 0x6f8499, transparent: true, opacity: 0.5 }));
-    ring.rotation.x = 1.15;
-    group.add(ring);
+    model.group.position.y = 0;
+    group.add(model.group);
+    group.rotation.y = Math.PI; // 舰艏朝 -X：面向来袭的赤潮舰队
+    group.userData.targetLen = targetLen;
+    group.userData.modelScale = modelScale;
+    this.baseModel = model;
     this.baseGroup = group;
+    this.baseSwayT = 0;
     this.scene.add(group);
-    // 基地标记已由 2D HUD 层（drawHud）绘制，不再用 DOM label
+    // 旗舰标记由 2D HUD 层（drawHud）绘制
   };
 
   Renderer3D.prototype.buildLanes = function () {
@@ -296,9 +330,10 @@
   };
 
   // 舰级 → 模型形态，按体量裁剪部件以控制同屏对象数
+  // 逐舰级独立形态：每级在 ShipBuilder.FORMS 中有专属截面轮廓与部件参数
   var SHIP_VARIANTS = {
-    '长矛级': 'capital', '磐石级': 'capital', '补给艇': 'transport',
-    '剃刀级': 'escort', 'NPB-160': 'escort', '盾蜂': 'drone', '刺蜂': 'drone'
+    '长矛级': 'lancer', '磐石级': 'bulwark', '补给艇': 'transport',
+    '剃刀级': 'razor', 'NPB-160': 'ewar', '盾蜂': 'shieldbee', '刺蜂': 'stinger'
   };
 
   // 阵营涂装：主装甲保持深灰，靠锈红/识别蓝装甲带与引擎辉光区分红蓝
@@ -452,6 +487,27 @@
       glow.material.opacity = 0.22 + 0.14 * Math.abs(Math.sin(sim.time * 5 + i));
       glow.visible = true;
     }
+    // 旗舰主炮手动光束（光矛手控）：更粗更亮，白热芯 + 青色辉光
+    if (sim.manualBeam && idx < pool.length) {
+      var mb = pool[idx], mg = gpool[idx];
+      idx++;
+      var mf = scenePos(sim.base.pos);
+      var mt = scenePos(sim.manualBeam);
+      var md = mt.clone().sub(mf);
+      var ml = md.length();
+      if (ml > 0.001) {
+        var mq = new THREE.Quaternion().setFromUnitVectors(up, md.clone().normalize());
+        mb.position.copy(mf); mb.quaternion.copy(mq);
+        mb.scale.set(2.1, ml, 2.1);
+        mb.material.opacity = 0.75 + 0.25 * Math.abs(Math.sin(sim.time * 9));
+        mb.visible = true;
+        mg.position.copy(mf); mg.quaternion.copy(mq);
+        mg.scale.set(2.8, ml, 2.8);
+        mg.material.color.setHex(0x7fe8ff);
+        mg.material.opacity = 0.3 + 0.16 * Math.abs(Math.sin(sim.time * 7));
+        mg.visible = true;
+      }
+    }
     for (; idx < pool.length; idx++) { pool[idx].visible = false; gpool[idx].visible = false; }
   };
 
@@ -489,12 +545,16 @@
     inner.rotation.y = -Math.PI / 2;
     wrapper.add(inner);
 
-    // 按舰级换算缩放：新模型基准长为 SHIP.hull.length，整舰约 7 个场景单位。
-    // 之前 4.0 太小，聚焦特写时舰体在屏幕上只占 1/6 宽度，装甲缝/炮塔细节全糊成
-    // 一团色块；提到 7.0 后舰体更大，表面装甲块、锈红装甲带、炮塔都清晰可辨。
-    var targetLen = 7.0 * c.size;
-    var modelScale = targetLen / SHIP.hull.length;
+    // 按舰级换算缩放：整舰实际包围盒长度（含炮管/散热翼/尾焰）严格等于视觉长度基准
+    // CONFIG.visualLength(cls)（= lenPerSize × size），既消除外伸部件差异带来的比例失真，
+    // 又保证舰体尺寸远小于占位距离，不会在环绕/交锋时视觉上互相穿插。
+    var targetLen = shipLenOf(ship.cls);
     var variant = SHIP_VARIANTS[ship.cls] || 'escort';
+    var modelLen = variantModelLen(variant);
+    var modelScale = targetLen / modelLen;
+    wrapper.userData.targetLen = targetLen;
+    wrapper.userData.modelLen = modelLen;
+    wrapper.userData.modelScale = modelScale;
 
     var model = ShipBuilder.buildShip({
       scale: modelScale,
@@ -518,11 +578,14 @@
       map: this.glowTexture(), color: col, transparent: true, opacity: 0.85,
       blending: THREE.AdditiveBlending, depthWrite: false
     });
+    // 尾部推进光点：锚定舰艉（模型 -X 端）而非整舰中点估算
+    var sternZ = -(SHIP.hull.length * 0.5) * modelScale;
     var glow = new THREE.Sprite(glowMat);
-    glow.position.set(0, 0, -targetLen * 0.44);
+    glow.position.set(0, 0, sternZ * 0.98);
     glow.scale.set(targetLen * 0.2, targetLen * 0.2, 1);
     wrapper.add(glow);
     wrapper.userData.glow = glow;
+    wrapper.userData.sternZ = sternZ;
 
     // 轨迹线
     var tg = new THREE.BufferGeometry();
@@ -533,7 +596,7 @@
     this.scene.add(wrapper);
     this.scene.add(trail);
     return {
-      group: wrapper, trail: trail, glow: glow,
+      group: wrapper, trail: trail, glow: glow, sternZ: sternZ,
       heat: model.heatUniform, damage: model.damageUniform
     };
   };
@@ -557,8 +620,8 @@
       }
       var sp = scenePos(ship.pos);
       entry.group.position.copy(sp);
-      var h = new THREE.Vector3(ship.heading.x, ship.heading.y, ship.heading.z);
-      if (h.lengthSq() > 0.001) entry.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), h.normalize());
+      // 连续姿态：舰艏变化时上向量随动旋转，无翻面、无随机翻滚
+      setShipOrientation(entry, ship.heading);
 
       // 最小可见尺寸：真实尺度下整舰只有几个场景单位，战役视角里缩成不足 1 像素，
       // 画面看起来就像"战场上没有船"。这里按相机距离反算出
@@ -567,11 +630,14 @@
       var fovRad = self.camera.fov * Math.PI / 180;
       var pxPerUnit = (self.canvas.clientHeight || 800) / (2 * camDist * Math.tan(fovRad / 2));
       var minWorld = 9 / Math.max(0.0001, pxPerUnit);
-      var cLen = 7.0 * CONFIG.CLASSES[ship.cls].size;
-      // 实例化等离子喷流：沿舰艉反方向，长度/亮度随推力变化
+      var cLen = shipLenOf(ship.cls);
+      // 实例化等离子喷流：尾端按舰艉锚点，方向跟随实际推力方向
       if (self.plumes && self.plumesEnabled && ship.throttle > 0.01) {
-        var tail = sp.clone().addScaledVector(h, -cLen * 0.44);
-        self.plumes.add(tail, h,
+        // 喷流方向跟随实际推力方向：aft 助推组从舰艉向后，fore 反推组从舰艏向前
+        var ph = ship.thrustDir ? new THREE.Vector3(ship.thrustDir.x, ship.thrustDir.y, ship.thrustDir.z).normalize() : new THREE.Vector3(ship.heading.x, ship.heading.y, ship.heading.z).normalize();
+        var tailOff = entry.sternZ || -cLen * 0.44;
+        var tail = sp.clone().addScaledVector(ph, tailOff * 0.97);
+        self.plumes.add(tail, ph,
           cLen * (0.55 + 1.5 * ship.throttle), cLen * 0.085,
           ship.throttle, ship.numId * 0.137 + 0.31,
           ship.side === 'red' ? 1 : 0, 16);
@@ -699,7 +765,7 @@
   };
 
   // 2D HUD 标记层：精确复刻参考作品的战略符号绘制。
-  // 参考作品用一个独立的 2D canvas HUD 层画「基地菱形 / 舰船圆点 + 半透明标签框 + 副标签数据」，
+  // 参考作品用一个独立的 2D canvas HUD 层画「旗舰菱形 / 舰船圆点 + 半透明标签框 + 副标签数据」，
   // 叠加在 3D 场景之上，形成战略沙盘观感。这里照搬其绘制逻辑（坐标/尺寸/配色一致）。
   Renderer3D.prototype.drawHud = function (sim) {
     if (!this.hudCtx || !this.hudCanvas) return;
@@ -711,8 +777,8 @@
     var self = this;
     var screen = {};  // id -> {sx, sy, z, ship}
 
-    // 投影所有存活舰船 + 基地到屏幕坐标。
-    // 无人机（盾蜂/刺蜂）数量多、总览时标签会挤成一团，参考作品只给主力单位打标签，
+    // 投影所有存活舰船 + 旗舰到屏幕坐标。
+    // 护航舰（盾蜂/刺蜂）数量多、总览时标签会挤成一团，参考作品只给主力单位打标签，
     // 这里同样按舰级筛选：主力/护卫/补给/电子舰显示标签，无人艇只画标记不画标签框。
     var LABEL_CLS = { '长矛级': 1, '磐石级': 1, '剃刀级': 1, '补给艇': 1, 'NPB-160': 1 };
     sim.ships.forEach(function (ship) {
@@ -729,7 +795,7 @@
         showLabel: !!LABEL_CLS[ship.cls] || self.selectedId === ship.id
       };
     });
-    // 基地标记
+    // 旗舰标记
     if (sim.base && sim.base.alive) {
       var bp = scenePos(sim.base.pos).project(this.camera);
       if (bp.z <= 1 && Math.abs(bp.x) <= 1.3 && Math.abs(bp.y) <= 1.3) {
@@ -757,7 +823,7 @@
       ctx.lineWidth = m.kind === 'base' ? 1.8 : 1.3;
 
       if (m.kind === 'base') {
-        // 基地：双层菱形（外 14 描边 + 内 9 填充）
+        // 旗舰：双层菱形（外 14 描边 + 内 9 填充）
         [14, 9].forEach(function (t) {
           ctx.beginPath();
           ctx.moveTo(c, l - t);
@@ -875,9 +941,9 @@
       if (t >= 1) this.introActive = false;
       return;
     }
-    // 自动取景：按存活舰船 + 在飞弹药 + 基地的包围球调整焦点与距离。
+    // 自动取景：按存活舰船 + 在飞弹药 + 旗舰的包围球调整焦点与距离。
     // 战场尺度会随时间从 12 万公里涨到几十万甚至缩回几万，写死半径必然
-    // 出现"打到最后画面里只剩基地"的情况——这正是之前最刺眼的问题。
+    // 出现"打到最后画面里只剩旗舰"的情况——这正是之前最刺眼的问题。
     if (this.autoCam && this._frameSim) this.autoFrame(this._frameSim, dt);
     var sp = new THREE.Vector3(
       -this.radius * Math.sin(this.phi) * Math.cos(this.theta),
@@ -995,7 +1061,7 @@
     this.canvas.addEventListener('wheel', function (e) {
       e.preventDefault();
       self.autoCam = false;   // 手动缩放后不再自动取景
-      self.radius = clamp(self.radius * (1 + Math.sign(e.deltaY) * 0.1), 8, 320);
+      self.radius = clamp(self.radius * (1 + Math.sign(e.deltaY) * 0.1), 4.5, 320);
       self.radiusTarget = self.radius;
     }, { passive: false });
   };
@@ -1006,8 +1072,10 @@
     this.autoCam = false;      // 聚焦单舰时退出自动取景
     this.introActive = false;  // 终止开场运镜，否则聚焦被 lerpVectors 覆盖
     this.camTarget.copy(e.group.position);
-    this.radius = 14;          // 舰体约 7 单位长，14 距离下装甲板/炮塔细节占满画面
-    this.radiusTarget = 14;
+    // 聚焦距离按当前舰级实际整舰长度换算（约 1.3 倍舰长），小舰也能看清装甲/炮塔特写
+    var tLen = (e.group.userData && e.group.userData.targetLen) || CONFIG.VISUAL.lenPerSize;
+    this.radius = Math.max(4.5, tLen * 1.3);
+    this.radiusTarget = this.radius;
     this.snapCamera();
     this.enableFocusLight();
   };
@@ -1088,8 +1156,9 @@
     this.autoCam = false;
     this.introActive = false;   // 若开场运镜还在播，聚焦会一直被 intro 的 lerpVectors 覆盖
     this.camTarget.copy(scenePos(ship.pos));
-    this.radius = 14;           // 舰体约 7 单位长，14 距离下能看到装甲板/炮塔级特写
-    this.radiusTarget = 14;
+    // 聚焦距离跟随当前舰级长度，保持与缩放基准一致的特写构图
+    this.radius = Math.max(4.5, CONFIG.visualLength(ship.cls) * 1.3);
+    this.radiusTarget = this.radius;
     this.snapCamera();
     this.enableFocusLight();
   };
@@ -1133,8 +1202,11 @@
     if (sim.time < this.lastTime - 1) this.clearDynamic();
     this.lastTime = sim.time;
     this._frameSim = sim;
-    if (sim.base.alive) this.baseGroup.rotation.y += dt * 0.012;
-    else this.baseGroup.rotation.z = Math.min(this.baseGroup.rotation.z + dt * 0.06, 0.5);
+    if (sim.base.alive) {
+      // 旗舰只做低速小幅姿态微摆（左右各约 1.7°），不再像空间站一样持续自转
+      this.baseSwayT = (this.baseSwayT || 0) + dt;
+      this.baseGroup.rotation.y = Math.PI + Math.sin(this.baseSwayT * 0.22) * 0.03;
+    } else this.baseGroup.rotation.z = Math.min(this.baseGroup.rotation.z + dt * 0.06, 0.5);
     this.syncShips(sim);
     this.syncMissiles(sim);
     this.syncDebris(sim);

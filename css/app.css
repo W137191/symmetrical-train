@@ -353,6 +353,8 @@ button { font-family: inherit; }
 #timebar {
   left: 50%; bottom: 14px;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 24px);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -373,11 +375,12 @@ button { font-family: inherit; }
 #timebar button i { display: block; color: var(--dim); font-size: 10px; font-style: normal; }
 #timebar button:hover { border-color: var(--a); }
 #timebar button.is-active { border-color: var(--a); background: #5fd8ff2e; color: #fff; }
-#timebar .tb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; }
+#timebar .tb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; flex: 0 0 auto; white-space: nowrap; }
 #timebar .tb-btn svg { width: 13px; height: 13px; fill: currentColor; }
 #timebar .tb-play { min-width: 52px; padding: 6px 8px; }
 #timebar #btn-bullet { min-width: 0; padding: 4px 10px; font-size: 11px; }
-#timebar #btn-bullet i { display: inline; margin-left: 4px; font-size: 9px; color: var(--faint); font-style: normal; }
+#timebar #btn-bullet i, #timebar #btn-laser i { display: inline; margin-left: 4px; font-size: 9px; color: var(--faint); font-style: normal; }
+#timebar #btn-laser { min-width: 0; padding: 4px 10px; font-size: 11px; }
 #timebar #btn-bullet.is-active { border-color: var(--b); background: #ff9a4d2e; color: #fff; }
 #timebar .sep { width: 1px; height: 28px; margin: 0 4px; background: var(--line); }
 
@@ -412,7 +415,7 @@ button { font-family: inherit; }
 /* ---------- 操作提示 ---------- */
 #hint {
   position: absolute;
-  left: 50%; bottom: 88px;
+  left: 50%; bottom: 196px;
   transform: translateX(-50%);
   width: max-content;
   max-width: 92vw;
@@ -557,4 +560,114 @@ body.hide-ui #statusbar { display: none; }
   #info { width: 240px; }
   #forces { width: 282px; }
   .readout { display: none; }
+}
+
+/* ---------- 游戏 HUD：战役目标 / 指挥点 / 技能栏 / 结算评级 ---------- */
+.hidden { display: none !important; }
+#gamebar {
+  top: 14px; left: 50%; transform: translateX(-50%);
+  width: 470px; padding: 8px 14px; z-index: 12;
+}
+#gamebar::before { border-color: var(--a); }
+.gb-top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.gb-code { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; color: var(--a); }
+.gb-name { font-size: 14px; font-weight: 500; letter-spacing: 1px; color: #fff; }
+.gb-obj { margin-left: auto; font-size: 10.5px; color: var(--dim); }
+.gb-cp { display: flex; align-items: center; gap: 8px; }
+.gb-cp > span { font-size: 10px; color: var(--dim); flex: 0 0 42px; }
+.cp-bar { position: relative; flex: 1; height: 6px; background: #ffffff14; border: 1px solid var(--line); }
+.cp-bar i { display: block; height: 100%; background: linear-gradient(90deg, #2b9fd4, var(--a)); box-shadow: 0 0 8px #5fd8ff66; transition: width .12s linear; }
+.gb-cp > b { font-family: var(--mono); font-size: 11px; color: #fff; flex: 0 0 60px; text-align: right; }
+.gb-meta { display: flex; gap: 16px; margin-top: 6px; font-size: 10px; color: var(--dim); }
+.gb-meta b { font-family: var(--mono); font-weight: 500; color: #fff; margin-left: 3px; }
+
+#skills {
+  left: 50%; bottom: 110px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px; z-index: 12;
+}
+#skills::before { border-color: var(--a); }
+.sk-group { display: flex; gap: 6px; }
+.sk-sep { width: 1px; height: 30px; background: var(--line); }
+.sk-btn, .od-btn {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start;
+  gap: 1px; min-width: 76px; padding: 4px 8px;
+  border: 1px solid var(--line); background: #ffffff0a; color: var(--fg);
+  cursor: pointer; transition: border-color .15s, background .15s;
+}
+.sk-btn:hover, .od-btn:hover { border-color: var(--a); background: #5fd8ff1c; }
+.sk-key {
+  position: absolute; top: 3px; right: 5px; font-family: var(--mono); font-style: normal;
+  font-size: 9px; color: var(--faint);
+}
+.sk-name { font-size: 11.5px; color: #fff; letter-spacing: .4px; }
+.sk-cost { font-family: var(--mono); font-size: 9.5px; color: var(--a); }
+.od-btn { min-width: 66px; flex-direction: row; align-items: center; gap: 5px; padding: 6px 8px; }
+.od-btn span { font-size: 10.5px; }
+.od-btn .sk-key { position: static; }
+.sk-btn.is-poor { opacity: .55; }
+.sk-btn.is-cd, .od-btn.is-cd { opacity: .45; }
+.sk-btn.is-cd .sk-cost { color: var(--b); }
+
+#game-toast {
+  position: absolute; top: 104px; left: 50%; transform: translateX(-50%) translateY(-6px);
+  padding: 5px 14px; border: 1px solid var(--line-strong); background: #060c14e6;
+  color: #fff; font-size: 11.5px; letter-spacing: .6px; z-index: 13;
+  opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s;
+}
+#game-toast.is-on { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.game-end-extra { text-align: center; margin-top: 8px; }
+.ge-grade { font-family: var(--mono); font-size: 42px; line-height: 1; letter-spacing: 2px; color: var(--a); }
+.ge-grade.a { color: var(--ok); }
+.ge-grade.b { color: var(--b); }
+.ge-score { margin-top: 6px; font-size: 11px; color: var(--dim); }
+.ge-actions { display: flex; justify-content: center; gap: 10px; margin-top: 14px; }
+body.hide-ui #gamebar, body.hide-ui #skills, body.hide-ui #game-toast { display: none; }
+@media (max-width: 1180px) {
+  #gamebar { width: 390px; }
+  #skills { bottom: 110px; }
+}
+
+
+/* ---------- 光矛手控：旗舰主炮手动锁定与命中反馈 ---------- */
+#laserfx {
+  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  display: block; z-index: 3; pointer-events: none;
+}
+body.laser-mode #laserfx { pointer-events: auto; cursor: none; }
+body.laser-mode #stage, body.laser-mode #hud { cursor: none; }
+body.laser-mode #btn-laser { border-color: var(--a); background: #5fd8ff2e; color: #fff; }
+
+#laser-panel {
+  position: fixed; left: 50%; top: 104px; transform: translateX(-50%);
+  width: 344px; max-width: calc(100vw - 24px); z-index: 12;
+}
+#laser-panel .panel-hd { display: flex; justify-content: space-between; align-items: center; font-size: 10px; letter-spacing: .18em; color: var(--dim); margin-bottom: 8px; }
+#laser-panel .panel-hd #laser-state { color: var(--a); border: 1px solid var(--line); padding: 1px 7px; letter-spacing: .08em; }
+#laser-panel .panel-hd #laser-state.locked { color: #fff; border-color: #9fe8ffaa; background: #5fd8ff22; }
+#laser-panel .panel-hd #laser-state.overheat { color: var(--danger); border-color: #ff5b5b88; }
+.laser-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; letter-spacing: .06em; color: var(--dim); margin-top: 6px; }
+.laser-row b { color: var(--fg); font-weight: 500; font-family: var(--mono); font-size: 11px; }
+.laser-meter { height: 5px; margin-top: 5px; background: #8fc8e61a; border: 1px solid #78bee62e; overflow: hidden; }
+.laser-meter i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #5fd8ff, #8fd6c9 50%, #ffb36b 80%, #ff5b5b); transition: width .06s linear; }
+.laser-foot { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 10px; letter-spacing: .04em; color: var(--faint); }
+.laser-foot kbd, .laser-row kbd { display: inline-block; padding: 0 4px; border: 1px solid var(--line); background: #ffffff0a; color: var(--fg); font-family: var(--mono); font-size: 10px; }
+
+/* 时间条防挤压：窄屏隐藏倍速副标签并收紧间距，按钮文字保持单行 */
+@media (max-width: 960px) {
+  #timebar { gap: 3px; padding: 5px 7px; }
+  #timebar button { min-width: 42px; padding: 4px 6px; font-size: 11px; }
+  #timebar .speed i { display: none; }
+  #timebar .sep { margin: 0 2px; }
+  #timebar #btn-bullet, #timebar #btn-laser, #timebar .tb-btn { padding: 4px 7px; }
+}
+
+/* 新增第五个主动技能（军械补给）后，技能栏保持单行不溢出 */
+#skills { width: max-content; max-width: calc(100vw - 24px); }
+@media (max-width: 1100px) {
+  #skills { gap: 6px; padding: 6px 8px; }
+  .sk-group { gap: 4px; }
+  .sk-btn, .od-btn { min-width: 64px; padding: 4px 6px; }
+  .sk-name, .od-btn > span { font-size: 11px; }
+  .sk-cost { font-size: 9px; }
 }

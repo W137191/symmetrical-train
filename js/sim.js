@@ -10,7 +10,7 @@
   function len(a) { return Math.sqrt(dot(a, a)); }
   function dist(a, b) { return len(sub(a, b)); }
   function norm(a) { var m = len(a) || 1; return mul(a, 1 / m); }
-  // 球面插值（slerp）：让舰艏沿最短弧平滑转向。
+  // 球面插值（slerp）：让舰艏 / 导弹沿最短弧平滑转向。
   // 旧写法 lerpDir = norm(a + (b-a)*t) 在 a、b 接近反向（180°掉头）时，
   // t≈0.5 处 a+(b-a)*t 模长趋近 0，norm 的 ||1 兜底返回零向量，舰艏瞬间"消失"再跳变，
   // 掉头时舰体抽动。slerp 沿大圆匀速转，彻底避免这个方向归零 bug。
@@ -19,12 +19,21 @@
     var ang = Math.acos(dotAB);
     if (ang < 1e-6) return { x: a.x, y: a.y, z: a.z };
     var sinA = Math.sin(ang);
-    // 接近反向掉头（ang≈π）时 sinA→0，标准 slerp 的 k0/k1 会除零爆炸，
-    // 让 heading 变成 1e30 量级、进而速度爆炸。改为绕正交轴做半圆插值规避。
-    if (sinA < 1e-4) {
-      var ref = Math.abs(a.x) < 0.9 ? v(1, 0, 0) : v(0, 1, 0);
-      var perp = norm(cross(a, ref));
-      if (len(perp) < 0.5) perp = norm(cross(a, v(0, 0, 1)));
+    // 只有「接近反向掉头（ang≈π）」才需要半圆插值兜底。
+    // 旧判据写成 sinA < 1e-4 会把 ang≈0（已经对准目标）也误判成掉头，
+    // 导致舰船 / 导弹每次对准 desired 就瞬间翻转 180° 再转回来，形成永久原地打转。
+    if (ang > Math.PI - 1e-3) {
+      // 半圆掉头的旋转平面：航向在水平面内时，绕竖直轴在 XZ 平面内掉头，
+      // 避免旧写法把 perp 取成竖直向量、舰船在掉头途中翻成 90° 倒扣再转回来。
+      var perp;
+      var axz = Math.sqrt(a.x * a.x + a.z * a.z);
+      if (axz > 0.1) {
+        perp = { x: -a.z / axz, y: 0, z: a.x / axz };
+      } else {
+        var ref = Math.abs(a.x) < 0.9 ? v(1, 0, 0) : v(0, 1, 0);
+        perp = norm(cross(a, ref));
+        if (len(perp) < 0.5) perp = norm(cross(a, v(0, 0, 1)));
+      }
       var c = Math.cos(t * Math.PI), s2 = Math.sin(t * Math.PI);
       return norm(v(a.x * c + perp.x * s2, a.y * c + perp.y * s2, a.z * c + perp.z * s2));
     }
@@ -81,9 +90,11 @@
     this.size = c.size;
     this.pointDefense = c.pointDefense;
     this.pdRange = c.pdRange;
+    // 当前挂载表：初始来自舰级配置，「军械补给」可通过 equipWeapon() 动态追加新武器
+    this.loadout = c.missiles.map(function (m) { return { type: m.type, count: m.count, cooldown: m.cooldown }; });
     this.stock = {};
     this.cooldown = {};
-    c.missiles.forEach(function (m) { this.stock[m.type] = m.count; this.cooldown[m.type] = 0; }, this);
+    this.loadout.forEach(function (m) { this.stock[m.type] = m.count; this.cooldown[m.type] = 0; }, this);
     this.decoysLeft = c.decoys || 0;
     this.decoyCooldown = 0;
     this.alive = true;
@@ -111,7 +122,12 @@
     this.bowHp = 1;            // 艏甲：击穿后核心伤害放大
     this.coreHp = 1;           // 核心：hull 的镜像读数（归零=解体），供分层显示
     this.radHp = 1;            // 散热翼：驱动散热与功率上限
-    this.nozzleHp = 1;         // 喷嘴：驱动推力上限
+    this.nozzleHp = 1;         // 喷嘴：驱动推力上限与姿态执行权限
+    // 与 ship-viewer 建模 v2 的 4~6 个环绕喷嘴一致：大型舰 6（前2/后2/侧2），护航舰 4（前2/后2）
+    this.nozzleCount = c.size >= 0.45 ? 6 : 4;
+    this.nozzleGroups = { fore: 2, aft: 2, mid: this.nozzleCount === 6 ? 2 : 0 };
+    this.attitudeAuthority = 1; // 喷嘴姿态执行权限（0~1），由 updateSubsystems 折算
+    this.maneuver = { state: '待命', nozzleGroup: null, align: 1, slewing: false, lastReject: null };
     this.irHp = 1;             // 红外火控窗：致盲后火控精度下降
     this.irBlinded = false;    // 红外致盲标志
     this.powerCap = 1;         // 功率上限（qm 折算）
@@ -127,11 +143,17 @@
     this.irradAt = -1e9;       // 受照时刻
     this.weaponHeatGW = 0;     // 本舰开火废热功率（GW）
     this.weaponHeatAccum = 0;  // 废热累积（驱动额外热负荷）
-    this.laserAlive = c.laser.count;
+    // 舰载主激光实例副本：默认取舰级配置，「军械补给」可经 equipLaser() 换装而不改全局 CLASSES
+    this.laser = c.laser ? { powerGW: c.laser.powerGW, apertureM: c.laser.apertureM, count: c.laser.count, threshold: c.laser.threshold, range: c.laser.range } : null;
+    this.laserName = '标准主激光';
+    this.laserSpecKey = null;
+    this.laserOverheated = false;
+    this.laserLockUntil = 0;
+    this.laserAlive = this.laser ? this.laser.count : 0;
     this.pdCharge = 1;
     this.transferMode = 'NONE';
     this.transferDone = false;
-    // 舰载无人机机库：主力舰挂载无人机，可放可收可损（参考 droneAir/Docked/Lost）
+    // 舰载护航舰机库：主力舰挂载护航舰，可放可收可损（参考 droneAir/Docked/Lost）
     this.droneBay = (c.droneBay || 0);
     this.droneDocked = 0;      // 当前在役载机数（assignDrones 关联后填充）
     this.droneLaunched = 0;    // 累计释放数
@@ -157,6 +179,8 @@
     // 命中闪光与近防拦截闪光：只做表现层，供渲染消费
     this.sparks = [];
     this.transferLogAt = 0;
+    // 旗舰主炮手动控制（光矛手控模式）：光束终点由 js/laser-control.js 每帧写入，供渲染层画光束
+    this.manualBeam = null;
     this.stats = {
       launches: 0, hits: 0, missileDamage: 0, turretDamage: 0, laserDamage: 0,
       pumps: 0, pumpTonnes: 0, overheat: 0, boilDry: 0, baseDamage: 0,
@@ -164,10 +188,12 @@
       turretsKilled: 0, suppressionVolleys: 0,
       // 弹药损耗归因：命中率上不去时，先分清是"被拦/射程不够/目标先死/脱靶"哪一种
       mIntercepted: 0, mExpired: 0, mTargetLost: 0, mFlewOut: 0, mHitDecoy: 0,
+      // 新增武器 EM-1 电磁脉冲雷的独立统计：空爆次数 / 波及舰数 / 额外剥离护盾
+      empBursts: 0, empHits: 0, empShield: 0,
       minMissRange: {}
     };
     var b = CONFIG.BASE;
-    // 每座炮台作为独立可毁伤目标，带自己的血量与位置
+    // 每座主炮组作为独立可毁伤目标，带自己的血量与位置
     var turrets = b.turrets.map(function (t, i) {
       return {
         id: 't' + i, name: t.name, pos: add(v(0, 0, 0), t.offset), size: t.size,
@@ -197,38 +223,55 @@
     function put(cls, side, x, y, z, name) {
       var s = new Ship(cls, side, v(x, y, z), name);
       s.vel = v(side === 'red' ? 26 : -4, 0, 0);
-      // 机头必须与初速同向：红方沿 +X 冲向基地，蓝方沿 -X 面向来敌。
+      // 机头必须与初速同向：红方沿 +X 冲向旗舰，蓝方沿 -X 面向来敌。
       // 否则开局舰船会「倒着飞」——引擎在前、舰艏在后。
       s.heading = norm(v(side === 'red' ? 1 : -1, 0, 0));
       s.desired = v(s.heading.x, s.heading.y, s.heading.z);
       self.ships.push(s);
     }
-    // 劫掠者
+    // 赤潮劫掠舰队：全主力舰编队，无旗舰、无无人艇
     put('长矛级', 'red', -119000, 5200, 16000, '长矛-01');
     put('长矛级', 'red', -121500, 7600, -12500, '长矛-02');
+    put('长矛级', 'red', -124000, -2000, 2000, '长矛-03');
     put('剃刀级', 'red', -114000, 11000, 22000, '剃刀-11');
     put('剃刀级', 'red', -116000, 2000, -21000, '剃刀-12');
     put('剃刀级', 'red', -110500, -3000, 4000, '剃刀-13');
-    put('补给艇', 'red', -130000, -1500, 3000, '游隼补给艇');
-    for (var i = 0; i < 12; i++) {
-      put('刺蜂', 'red', -108000 - (i % 4) * 2200, 4000 + (i % 3) * 2600, 12000 - i * 2100, '刺蜂-' + String(i + 1).padStart(2, '0'));
-    }
-    // 防守方
-    put('磐石级', 'blue', -6000, 2600, 5200, '磐石-01');
-    put('剃刀级', 'blue', -22000, 6800, 11000, '剃刀-01');
-    put('剃刀级', 'blue', -19000, -5200, -9000, '剃刀-02');
-    put('补给艇', 'blue', 5200, -4200, 9800, '岩藓补给艇');
-    put('NPB-160', 'blue', -14000, 9200, -6000, 'NPB-160 丙');
-    put('NPB-160', 'blue', -9000, -8000, -4200, 'NPB-160 丁');
-    for (var j = 0; j < 8; j++) {
-      put('盾蜂', 'blue', -10000 - (j % 4) * 1800, 3000 + (j % 2) * 3400, -3000 + j * 1900, '盾蜂-' + String(j + 1).padStart(2, '0'));
-    }
-    // 机库关联（纯记账，不改无人机行为）：每架无人机绑定到同阵营最近的主力舰母舰。
-    // 母舰的 droneBay 决定搭载上限，关联后 droneDocked 记录载机数。
+    put('剃刀级', 'red', -112500, 9000, -6000, '剃刀-14');
+    put('剃刀级', 'red', -113500, -8000, 14000, '剃刀-15');
+    put('剃刀级', 'red', -117000, 3000, -16000, '剃刀-16');
+    put('补给艇', 'red', -132000, -1500, 3000, '游隼补给艇');
+    put('NPB-160', 'red', -127000, 8000, -5000, '劫掠电子舰');
+    // 星海联合舰队：旗舰「光矛-Ⅶ」坐镇，主力舰与护卫舰列阵对射
+    // 初始位置全部避让旗舰舰体（旗舰长 ≈ 22,200 km，沿 X 轴占 ±11,100 km）并保持舰间距
+    put('磐石级', 'blue', -17000, 2000, 9000, '磐石-01');
+    put('长矛级', 'blue', -22000, 6400, -2000, '长矛-21');
+    put('长矛级', 'blue', -24000, -4600, 2400, '长矛-22');
+    put('剃刀级', 'blue', -28000, 6800, 12000, '剃刀-01');
+    put('剃刀级', 'blue', -27000, -5200, -9000, '剃刀-02');
+    put('剃刀级', 'blue', -21000, 1800, -14000, '剃刀-03');
+    put('剃刀级', 'blue', -25000, -1800, 16000, '剃刀-04');
+    put('补给艇', 'blue', 15000, -6000, 12000, '联合补给艇');
+    put('NPB-160', 'blue', -17000, 9200, -6000, 'NPB-160 丙');
+    put('NPB-160', 'blue', -13000, -8000, -4200, 'NPB-160 丁');
+    // 机库关联保留（droneBays=0 时为空操作），不再有无人艇
     this.assignDrones();
   };
 
-  /* 机库关联：把无人机挂到同阵营最近的主力舰名下（参考 droneDocked/droneAir/droneLost）。
+  /* 统一增援入口：游戏层呼叫增援 / 关卡追加兵力都走这里。
+     舰艏与初速同向（与 spawnFleets 的 put 一致），避免「倒着飞」。 */
+  Simulation.prototype.spawnShip = function (cls, side, pos, name) {
+    var p = pos || { x: 0, y: 0, z: 0 };
+    var s = new Ship(cls, side, v(p.x, p.y, p.z), name);
+    if (!name) s.name = cls + '-' + s.numId;
+    s.vel = v(side === 'red' ? 26 : -4, 0, 0);
+    s.heading = norm(v(side === 'red' ? 1 : -1, 0, 0));
+    s.desired = v(s.heading.x, s.heading.y, s.heading.z);
+    this.ships.push(s);
+    this.assignDrones();
+    return s;
+  };
+
+  /* 机库关联：把护航舰挂到同阵营最近的主力舰名下（参考 droneDocked/droneAir/droneLost）。
      不改 AI 与机动，仅建立归属关系供遥测与战损统计使用。 */
   Simulation.prototype.assignDrones = function () {
     var self = this;
@@ -303,7 +346,7 @@
     var heatSig = (target.heat / 100) * 0.12 * sensor;
     var range = sensor * (1 - stealth * 0.82) + heatSig;
     if (dist(observer.pos, target.pos) > range) return false;
-    // 小行星遮挡：观察者在基地背面且目标在另一侧
+    // 小行星遮挡：观察者在旗舰背面且目标在另一侧
     if (this.isOccluded(observer.pos, target.pos)) return false;
     var key = observer.id + '>' + target.id;
     this.detectMap = this.detectMap || {};
@@ -339,6 +382,8 @@
     var thrustFromNozzle = 0.3 + 0.7 * s.nozzleHp;         // nozzleHp 0→仍留 30%（非全断）
     s.thrustCap = clamp(thrustFromNozzle, 0, 1);
     if (s.nozzleHp <= 0) s.thrustCap = 0;
+    // 姿态执行权限：喷嘴子系统越完整，舰艏转向与状态切换的授权越高
+    s.attitudeAuthority = s.nozzleHp <= 0 ? 0 : clamp(0.35 + 0.65 * s.nozzleHp, 0, 1);
     // 失能：核心严重受损 + 艏甲击穿 + 散热翼熔断过半（参考 crippled 判据）
     s.crippled = s.coreHp < 0.15 && s.bowBreached && s.radHp < 0.4;
     // 核心读数跟随 hull（镜像），不额外扣血——避免二次扣血破坏平衡
@@ -363,7 +408,7 @@
   Simulation.prototype.applyPartDamage = function (target, amount, kind, sourcePos) {
     if (!target.heading || target.kind === 'turret') return;
     // 激光与导弹都按入射方位判定部位（参考作品各类命中均分部位）。
-    // 炮台伤害也计入，但幅度小一些。
+    // 主炮组伤害也计入，但幅度小一些。
     var part = this.hitPart(target, sourcePos);
     var scale = 1 / Math.max(1, target.maxHull);
     var mag = kind === 'missile' ? 2.2 : (kind === 'turret' ? 1.2 : 1.6);
@@ -412,7 +457,7 @@
         life: 1, r: Math.min(2.4, 0.6 + amount / 260)
       });
     }
-    // 炮台是独立目标：直接扣自身血量，命中即计入导弹伤害
+    // 主炮组是独立目标：直接扣自身血量，命中即计入导弹伤害
     if (target.kind === 'turret') {
       target.hull -= amount;
       if (kind === 'missile') this.stats.missileDamage += amount;
@@ -464,7 +509,7 @@
         target.droneLost += target.droneDocked;
         target.droneDocked = 0;
       }
-      // 无人机自身被击毁：从其母舰在役载机里扣除
+      // 护航舰自身被击毁：从其母舰在役载机里扣除
       if (target.carrierId) {
         var carrier = this.getTarget(target.carrierId);
         if (carrier && carrier.droneDocked > 0) {
@@ -474,6 +519,105 @@
       }
       this.log('kill', target.name + ' 结构解体（' + sourceName + '）');
     }
+  };
+
+  /* 新增武器 EM-1 电磁脉冲雷空爆：
+     以命中点为中心，对 blastRadius 内所有敌方舰艇造成递减效果：
+       1) 额外剥离护盾（shieldStrip × 衰减，不吃 damage() 的 72% 护盾吸收公式）
+       2) 基础毁伤（damage × 衰减，仍走 damage() 正常管道）
+       3) 电磁压制：empUntil 之前激光输出 ×0.75（updateShip 火控精度折减）
+     主目标吃 100%，波及目标按距离从 100% 线性衰减到 40%。 */
+  Simulation.prototype.empBurst = function (target, m) {
+    var W = CONFIG.WEAPONS[m.type] || {};
+    var radius = W.blastRadius || 6000;
+    var duration = W.empDuration || 30;
+    var stripBase = W.shieldStrip || 0;
+    var dmgBase = W.damage || 0;
+    var affected = 0, shieldTotal = 0;
+    for (var i = 0; i < this.ships.length; i++) {
+      var s = this.ships[i];
+      if (!s.alive || s.side === m.side || s.kind === 'turret') continue;
+      var d = dist(s.pos, target.pos);
+      if (s !== target && d > radius) continue;
+      var falloff = s === target ? 1 : Math.max(0.4, 1 - (d / radius) * 0.6);
+
+      // 额外护盾剥离（EMP 特性）
+      if (s.shield > 0 && stripBase > 0) {
+        var sd = Math.min(s.shield, stripBase * falloff);
+        s.shield -= sd;
+        shieldTotal += sd;
+      }
+      // 基础毁伤走正常伤害管道（可触发子系统损伤与击毁日志）
+      if (dmgBase > 0) this.damage(s, dmgBase * falloff, m.ownerName + '·电磁脉冲', 'missile', m.pos);
+      if (s.alive) {
+        s.empUntil = Math.max(s.empUntil || 0, this.time + duration);
+        affected++;
+      }
+      // 表现：护盾命中用扩散环，无护盾用普通命中闪光
+      if (this.sparks.length < 90) {
+        this.sparks.push({
+          x: s.pos.x, y: s.pos.y, z: s.pos.z, side: s.side,
+          shield: s.shield > 0, kind: 'missile', life: 1, r: Math.min(2.4, 0.8 + falloff)
+        });
+      }
+    }
+    this.stats.empBursts++;
+    this.stats.empHits += affected;
+    this.stats.empShield += shieldTotal;
+    if (affected > 0) {
+      this.log('warn', m.name + ' 空爆：' + affected + ' 艘敌舰护盾紊乱，火控受扰 ' + Math.round(duration) + ' 秒');
+    }
+  };
+
+  /* 装备/补给新武器：写入舰艇挂载表并补充库存（军械补给技能与外部装备入口共用）。
+     返回实际新增枚数；超过单舰上限返回 0。 */
+  Simulation.prototype.equipWeapon = function (ship, type, count, cooldown) {
+    var w = CONFIG.WEAPONS[type];
+    if (!ship || !ship.alive || !w) return 0;
+    if (!ship.loadout) {
+      ship.loadout = CONFIG.CLASSES[ship.cls].missiles.map(function (m) { return { type: m.type, count: m.count, cooldown: m.cooldown }; });
+    }
+    var have = ship.stock[type] || 0;
+    var cap = w.maxStock || 99;
+    var add = Math.min(count || 1, Math.max(0, cap - have));
+    if (add <= 0) return 0;
+    var spec = null;
+    for (var i = 0; i < ship.loadout.length; i++) if (ship.loadout[i].type === type) spec = ship.loadout[i];
+    if (!spec) {
+      spec = { type: type, count: add, cooldown: cooldown || w.cooldown || 12 };
+      // 新武器排在近程收尾弹（RG-1 / PL-1）之前，保证 AI 在中距就会使用
+      var at = -1;
+      for (var j = 0; j < ship.loadout.length; j++) {
+        if (ship.loadout[j].type === 'RG-1' || ship.loadout[j].type === 'PL-1') { at = j; break; }
+      }
+      if (at >= 0) ship.loadout.splice(at, 0, spec); else ship.loadout.push(spec);
+    } else {
+      spec.count += add;
+      if (cooldown) spec.cooldown = Math.min(spec.cooldown, cooldown);
+    }
+    ship.stock[type] = have + add;
+    if (ship.cooldown[type] == null) ship.cooldown[type] = 0;
+    return add;
+  };
+
+  /* 换装舰载主激光：只写入该舰的 laser 副本，不修改全局 CLASSES，也不影响其他舰。
+     返回 true 表示换装成功；同一型号重复换装不重复扣费（由调用方判断）。 */
+  Simulation.prototype.equipLaser = function (ship, type) {
+    var spec = CONFIG.LASER_WEAPONS && CONFIG.LASER_WEAPONS[type];
+    if (!ship || !ship.alive || !spec) return false;
+    ship.laser = {
+      powerGW: spec.powerGW, apertureM: spec.apertureM, count: spec.count,
+      threshold: spec.threshold, range: spec.range,
+      heatPerSec: spec.heatPerSec, overheatAt: spec.overheatAt, unlockHeat: spec.unlockHeat, lockTime: spec.lockTime
+    };
+    ship.laserName = spec.name;
+    ship.laserSpecKey = type;
+    ship.laserAlive = spec.count;
+    ship.laserOverheated = false;
+    ship.laserLockUntil = 0;
+    ship.heat = Math.min(ship.heat || 0, (spec.unlockHeat != null ? spec.unlockHeat : 45) - 1);
+    this.log('order', ship.name + ' 换装 ' + spec.name + '（' + spec.powerGW + ' GW · ' + spec.range + ' km）');
+    return true;
   };
 
   Simulation.prototype.launchMissile = function (ship, target, type) {
@@ -493,12 +637,15 @@
       heading: norm(sub(aim, ship.pos)),
       speed: w.cruise, speedBoost: w.cruise * 1.6, accel: w.accel, range: w.range, damage: w.damage,
       rKill: w.rKill, seeker: w.seeker, age: 0, alive: true, name: w.name, decoy: isDecoy,
-      type: type, kinetic: !!w.kinetic, plasma: !!w.plasma
+      type: type, kinetic: !!w.kinetic, plasma: !!w.plasma,
+      // EM-1：空爆范围 / 额外护盾剥离 / 电磁压制时长
+      emp: !!w.emp, blastRadius: w.blastRadius || 0, shieldStrip: w.shieldStrip || 0, empDuration: w.empDuration || 0
     };
     this.missiles.push(m);
     ship.stock[type]--;
-    var spec = CONFIG.CLASSES[ship.cls].missiles.find(function (x) { return x.type === type; });
-    ship.cooldown[type] = spec ? spec.cooldown : 8;
+    var list = ship.loadout || CONFIG.CLASSES[ship.cls].missiles;
+    var spec = list.find(function (x) { return x.type === type; });
+    ship.cooldown[type] = spec ? spec.cooldown : (w.cooldown || 8);
     ship.heat = Math.min(100, ship.heat + 5);
     ship.exposed = true;
     if (!isDecoy) this.stats.launches++;
@@ -515,17 +662,17 @@
     this.log('info', ship.name + ' 释放诱饵云');
   };
 
-  // 远距压制齐射：由长矛级在炮台射程外，对仍存活的炮台逐一分配 LR-1
+  // 远距压制齐射：由长矛级在主炮组射程外，对仍存活的主炮组逐一分配 LR-1
   Simulation.prototype.fireSuppressionVolley = function () {
     var D = CONFIG.DIRECTOR;
-    // 压制阶段必须给主攻留弹。之前不设限，四轮齐射把 28 枚 LR-1 全部打在炮台上，
-    // 等进入主攻相位时攻方已无远程火力，基地受创归零、六小时只能对峙收场。
+    // 压制阶段必须给主攻留弹。之前不设限，四轮齐射把 28 枚 LR-1 全部打在主炮组上，
+    // 等进入主攻相位时攻方已无远程火力，旗舰受创归零、六小时只能对峙收场。
     var attackers = this.ships.filter(function (s) {
       return s.alive && s.side === 'red' && s.cls === '长矛级' && s.stock['LR-1'] > D.lr1Reserve;
     });
     var turrets = this.aliveTurrets();
     if (!attackers.length || !turrets.length) return;
-    // 集中火力：优先攻击血量最低的炮台，逐座清除
+    // 集中火力：优先攻击血量最低的主炮组，逐座清除
     var priority = turrets.slice().sort(function (a, b) { return a.hull - b.hull; });
     var fired = 0;
     var self = this;
@@ -541,7 +688,7 @@
     }
     this.stats.suppressionVolleys++;
     this.director.lastVolley = this.time;
-    if (fired > 0) this.log('warn', '远距压制齐射：' + fired + ' 枚 LR-1 自 ' + Math.round(dist(attackers[0].pos, this.base.pos)) + ' km 外直扑炮台阵列');
+    if (fired > 0) this.log('warn', '远距压制齐射：' + fired + ' 枚 LR-1 自 ' + Math.round(dist(attackers[0].pos, this.base.pos)) + ' km 外直扑主炮组阵列');
   };
 
   Simulation.prototype.updateDirector = function () {
@@ -555,21 +702,21 @@
       d.detected = true; d.phase = 2;
       this.log('warn', '导演相位 2：内环哨兵确认异常热迹，守军进入战备');
     }
-    // 相位 3：远距炮台压制——点火后保持距离，用 LR-1 逐座敲掉激光炮台
+    // 相位 3：远距主炮组压制——点火后保持距离，用 LR-1 逐座敲掉激光主炮组
     if (!d.suppressing && d.ignited && this.time >= D.suppressAt) {
       d.suppressing = true; d.suppressed = false; d.suppressAt = this.time; d.phase = 3;
-      this.log('warn', '导演相位 3：进入远距压制，主力保持在 ' + D.suppressHoldRange + ' km 外，先用 LR-1 敲掉激光炮台');
+      this.log('warn', '导演相位 3：进入远距压制，主力保持在 ' + D.suppressHoldRange + ' km 外，先用 LR-1 敲掉激光主炮组');
       this.fireSuppressionVolley();
     }
     if (d.suppressing && !d.suppressed) {
       var left = this.aliveTurrets().length;
-      // 补充齐射：每轮对存活炮台再分配 LR-1
+      // 补充齐射：每轮对存活主炮组再分配 LR-1
       if (left > 0 && this.time - d.lastVolley >= D.suppressVolleyGap) this.fireSuppressionVolley();
       // 压制完成或超时后，解除距离约束，进入主攻
       if (left === 0 || this.time - d.suppressAt >= D.suppressTimeout) {
         d.suppressed = true; d.phase = 4;
         var killed = this.stats.turretsKilled;
-        this.log('warn', '导演相位 4：炮台压制结束（摧毁 ' + killed + '/3 座），主力转入抵近主攻');
+        this.log('warn', '导演相位 4：主炮组压制结束（摧毁 ' + killed + '/3 座），主力转入抵近主攻');
       }
     }
     if (this.time >= D.lr1TriggerAt && !d.lr1Fired) {
@@ -584,12 +731,12 @@
           if (a.stock['LR-1'] > 0) { this.launchMissile(a, this.base, 'LR-1'); fired++; }
           ai++;
         }
-        if (fired) this.log('warn', '主攻 LR-1 齐射：' + fired + ' 枚导弹直扑采矿穹顶');
+        if (fired) this.log('warn', '主攻 LR-1 齐射：' + fired + ' 枚导弹直扑旗舰舰桥');
       }
     }
     if (this.time >= D.razorStrikeAt && !d.strike) {
       d.strike = true; d.phase = 5;
-      this.log('info', '导演相位 5：刺蜂群抵近，饱和 SR-1M 混编 ' + Math.round(D.decoyRatio * 100) + '% 诱饵弹');
+      this.log('info', '导演相位 5：突击编队抵近，饱和 SR-1M 混编 ' + Math.round(D.decoyRatio * 100) + '% 诱饵弹');
     }
     if (this.time >= D.peelAt && !d.peeled) {
       d.peeled = true; d.phase = 6;
@@ -637,28 +784,11 @@
     } else if (ship.heat < 65) ship.overheatLogged = false;
     if (ship.nozzleHp <= 0) ship.throttle = 0;
 
-    // 姿态转向独立于主推：真空里舰船用 RCS 姿控喷口转向，不需要主推点火。
-    // 旧写法把转向塞在 `if (ship.throttle > 0)` 块内，导致滑行/待命（throttle=0）时
-    // heading 僵住不动，舰船无法调整舰艏朝向目标或警戒方向——这也是横漂的来源之一。
-    var turnRate = clamp(0.55 / Math.max(0.5, c.size), 0.20, 0.55);
-    ship.heading = lerpDir(ship.heading, ship.desired, clamp(dt * turnRate, 0, 1));
-
-    if (ship.throttle > 0) {
-      // 燃料消耗必须与实际施加的加速度自洽：本次点火消耗的 Δv 份额 = a·throttle·dt / dv额定。
-      // 旧写法用 (propT / (dv*6)) 作燃烧率，隐含加速度 0.167 km/s²，而实际只施加 0.0294 km/s²，
-      // 等于把 5.7 倍于真实机动的燃料白白烧掉——舰队因此在开战半小时内集体燃油见底。
-      var dvSpent = c.accel * ship.throttle * dt;      // km/s
-      var burn = c.propT * dvSpent / Math.max(1, c.dv); // t
-      if (ship.fuel <= 0) { ship.fuel = 0; ship.throttle = 0; }
-      else {
-        ship.fuel = Math.max(0, ship.fuel - burn);
-        ship.dvUsed = (ship.dvUsed || 0) + dvSpent;
-        // 加速度沿舰艏（主推方向）施加；推力上限 thrustCap 健康时为 1，喷嘴受损才降额
-        ship.vel = add(ship.vel, mul(ship.heading, c.accel * ship.throttle * dt));
-      }
-    }
-    ship.pos = add(ship.pos, mul(ship.vel, dt));
-    ship.speed = len(ship.vel);
+    // 飞行 / 转向统一入口：AI 行为只产出 desired_heading 与 desiredSpeed，
+    // 由 FlightControl 用 dt 完成指数平滑、限角速度转向、限加减速与位置积分；
+    // 旧代码在这里直接改 heading / vel / pos，多个分支叠写导致掉头、折返与抖动。
+    if (!global.FlightControl) throw new Error('FlightControl 未加载：请确认 js/flight-control.js 在 sim.js 前引入');
+    FlightControl.update(ship, this, dt / (CONFIG.TIME_SCALE || 1));
 
     // 舰间输油：放宽为 Phase TRANSFER，距离/相对速度阈值大幅放松
     if (c.canTransfer && ship.partnerId) {
@@ -690,37 +820,56 @@
     ship.beam = null;
 
     // 开火：由辐照度与距离公式决定有效射程，不再手填 dps
+    // 主激光规格优先读 ship.laser（可换装 LS-1），否则读舰级默认 c.laser
+    var ls = ship.laser || c.laser;
+    if (ship.laserOverheated && ls && (ship.heat <= (ls.unlockHeat != null ? ls.unlockHeat : 45) ||
+        this.time >= (ship.laserLockUntil || 0))) {
+      ship.laserOverheated = false;
+      this.log('info', ship.name + ' ' + (ship.laserName || '主激光') + ' 冷却完成 · 恢复照射');
+    }
     // 散热翼实时归零也拦（被击毁发生在同帧稍晚时，weaponDisabled 标志要下一帧才更新）
-    if (ship.fireIntent && ship.targetId && ship.laserAlive > 0 && ship.radHp > 0 && !ship.weaponDisabled && ship.heat < 92) {
+    // 过热型武器允许在阈值上方 4 点内继续开火（随后锁死），普通激光仍为 92 上限
+    var heatCeil = ls && ls.overheatAt != null ? ls.overheatAt + 4 : 92;
+    if (ship.fireIntent && ship.targetId && ls && ship.laserAlive > 0 && ship.radHp > 0 &&
+        !ship.weaponDisabled && !ship.laserOverheated && ship.heat < heatCeil) {
       var target = this.getTarget(ship.targetId);
       if (target && target.alive && this.sense(ship, target) && !this.isOccluded(ship.pos, target.pos)) {
         var d = dist(ship.pos, target.pos);
-        if (d > c.laser.range) return;
-        var irr = CONFIG.PHYS.irradiance(c.laser.powerGW, c.laser.apertureM, d);
-        var ab = CONFIG.PHYS.ablation(irr, c.laser.threshold);
+        if (d > ls.range) return;
+        var irr = CONFIG.PHYS.irradiance(ls.powerGW, ls.apertureM, d);
+        var ab = CONFIG.PHYS.ablation(irr, ls.threshold);
         if (ab > 0) {
           // 烧蚀换算为船体伤害；艏甲吸收大部分。
           // 功率上限 powerCap 参与：健康时恒为 1（与原公式一致，守基线），
           // 散热翼熔断/工质见底后才降额——这是参考作品 qm 的战术效应。
-          var stab = CONFIG.PHYS.stability(d, c.laser.range);
+          var stab = CONFIG.PHYS.stability(d, ls.range);
           // 红外致盲后火控精度下降（参考 ir.blinded → jitterMult），伤害折减
           var accFactor = ship.irBlinded ? 0.68 : 1;
+          // 电磁压制（EM-1 空爆）：火控精度进一步下降，激光输出 ×0.75
+          if (ship.empUntil && ship.empUntil > this.time) accFactor *= 0.75;
           // 伤害侧用缓和区间 0.75~1：保留"散热翼受损→火力下降"的可观测效应，
           // 但不让功率腰斩把战斗拖成持久战（守既有节奏）。
           var dmgPowerCap = 0.75 + 0.25 * ship.powerCap;
-          var effPower = c.laser.count * dmgPowerCap * accFactor;
+          var effPower = ls.count * dmgPowerCap * accFactor;
           this.damage(target, ab * stab * effPower * 0.00034 * dt, ship.name, 'laser', ship.pos);
-          ship.heat = Math.min(100, ship.heat + 0.6 * dt);
+          ship.heat = Math.min(100, ship.heat + (ls.heatPerSec != null ? ls.heatPerSec : 0.6) * dt);
           // 受照光强驱动持续点蚀；本舰开火废热真正累加进热负荷（参考 beamWasteGW → 散热）
           if (target.ablationMm != null) {
             target.ablationMm += ab * stab * dt * 0.002;
             target.irrad = irr; target.irradAt = this.time;
           }
-          ship.weaponHeatGW = c.laser.powerGW * c.laser.count * (1 - CONFIG.PHYS.OPTICS);
+          ship.weaponHeatGW = ls.powerGW * ls.count * (1 - CONFIG.PHYS.OPTICS);
           // 本帧开火废热（下一帧计入热负荷），上限防止异常尖峰
           ship.weaponHeatAccum = Math.min(12, ship.weaponHeatGW);
           // 记录光束终点，渲染层据此画激光
           ship.beam = v(target.pos.x, target.pos.y, target.pos.z);
+          // 换装激光的过热阈值：到达上限即锁死，冷却到 unlockHeat 才能再次照射
+          if (ls.overheatAt != null && ship.heat >= ls.overheatAt) {
+            ship.laserOverheated = true;
+            ship.laserLockUntil = this.time + (ls.lockTime || 0);
+            ship.beam = null;
+            this.log('warn', ship.name + ' ' + (ship.laserName || '主激光') + ' 过热锁死 · 冷却至 ' + (ls.unlockHeat != null ? ls.unlockHeat : 45) + ' 后恢复');
+          }
         }
       }
     }
@@ -736,7 +885,7 @@
     var self = this;
     if (!this.base.alive) return;
     this.base.turrets.forEach(function (t) {
-      if (!t.alive) return; // 被压制的炮台永久失能
+      if (!t.alive) return; // 被压制的主炮组永久失能
       var target = null, best = t.range || 55000;
       self.ships.forEach(function (s) {
         if (!s.alive || s.side === 'blue' || !s.exposed) return;
@@ -750,7 +899,7 @@
         var stab = CONFIG.PHYS.stability(best, t.range);
         self.damage(target, ab * stab * 0.0014 * dt, t.name, 'turret', t.pos);
         target.heat = Math.min(100, target.heat + 0.3 * dt);
-        // 记账（不影响伤害）：炮台激光同样在舰体上留下点蚀与受照光强
+        // 记账（不影响伤害）：主炮组激光同样在舰体上留下点蚀与受照光强
         if (target.ablationMm != null) {
           target.ablationMm += ab * stab * dt * 0.002;
           target.irrad = irr; target.irradAt = self.time;
@@ -761,7 +910,7 @@
       this.base.deployed++;
       var n = '盾蜂-' + String(9 + this.base.deployed).padStart(2, '0');
       this.ships.push(new Ship('盾蜂', 'blue', v(this.rand(-3000, 3000), 1200, this.rand(-2000, 2000)), n));
-      this.log('info', this.base.name + ' 地下机库放出 ' + n);
+      this.log('info', this.base.name + ' 舰载机库放出 ' + n);
     }
   };
 
@@ -818,14 +967,14 @@
         return s.alive && s.side !== m.side && !s.weaponDisabled && s.radHp > 0 &&
           s.pointDefense > 0 && dist(s.pos, m.pos) < s.pdRange && s.pdCharge > 0.08;
       });
-      // 基地穹顶点防：导弹进入基地 2200 km 内由近防网拦截。
-      // 拦截概率下调：原先基地 + 舰载近防合计能拦掉六成弹药，
+      // 旗舰舰体点防：导弹进入旗舰 2200 km 内由近防网拦截。
+      // 拦截概率下调：原先旗舰 + 舰载近防合计能拦掉六成弹药，
       // 双方打光导弹也只有零星命中，三小时里大半时间在互相瞪眼。
       if (m.side === 'red' && dist(m.pos, self.base.pos) < 2200) {
-        var bp = CONFIG.BASE.pointDefense * 0.055 * dt;
+        var bp = CONFIG.BASE.pointDefense * 0.055 * dt * (m.emp ? (CONFIG.WEAPONS[m.type].pdResist || 1) : 1);
         if (self.rand() < bp) {
           m.alive = false; self.stats.mIntercepted++;
-          self.log('hit', self.base.name + ' 穹顶近防拦截 ' + m.name);
+          self.log('hit', self.base.name + ' 舰体近防拦截 ' + m.name);
           self.sparks.push({ x: m.pos.x, y: m.pos.y, z: m.pos.z, side: m.side, shield: false, kind: 'intercept', life: 1, r: 1.1 });
           return;
         }
@@ -834,7 +983,7 @@
         var dq = defenders[q]; var cq = CONFIG.CLASSES[dq.cls];
         // 拦截概率下调：舰船留在战场后近防持续回能，合计能拦掉七成弹药，
         // 攻方火力被清空就只能对峙。近防应是"消耗突防弹药"而非"免疫"。
-        var pq = dq.pointDefense * (cq.pd.range > 5000 ? 0.12 : 0.085) * dt;
+        var pq = dq.pointDefense * (cq.pd.range > 5000 ? 0.12 : 0.085) * dt * (m.emp ? (CONFIG.WEAPONS[m.type].pdResist || 1) : 1);
         if (self.rand() < pq) {
           m.alive = false; self.stats.mIntercepted++; dq.pdCharge = Math.max(0, dq.pdCharge - 0.12);
           self.log('hit', dq.name + ' 近防拦截 ' + m.name);
@@ -849,7 +998,9 @@
       if (distSegPoint(segFrom, next, target.pos) < radius) {
         m.alive = false;
         if (!m.decoy) {
-          self.damage(target, m.damage, m.ownerName, 'missile', m.pos);
+          // 新增武器：电磁脉冲雷命中后空爆，波及目标附近的敌对舰艇
+          if (m.emp) self.empBurst(target, m);
+          else self.damage(target, m.damage, m.ownerName, 'missile', m.pos);
           self.stats.hits++;
           if (target === self.base) self.log('warn', self.base.name + ' 承受直接命中 -' + m.damage);
         } else {
@@ -857,10 +1008,13 @@
         }
         return;
       }
-      for (var j = 0; j < self.decoys.length; j++) {
-        var dd = self.decoys[j];
-        if (dd.alive && dd.side !== m.side && dist(m.pos, dd.pos) < 2600) {
-          m.targetId = dd.id; m.onDecoy = true; self.stats.mHitDecoy++; break;
+      // EM-1 为空爆压制弹，不会被诱饵云引偏
+      if (!m.emp) {
+        for (var j = 0; j < self.decoys.length; j++) {
+          var dd = self.decoys[j];
+          if (dd.alive && dd.side !== m.side && dist(m.pos, dd.pos) < 2600) {
+            m.targetId = dd.id; m.onDecoy = true; self.stats.mHitDecoy++; break;
+          }
         }
       }
       // 射程按已飞路程判定（旧写法 m.age*m.speed 忽略了助推段，会提前自毁）
@@ -893,16 +1047,16 @@
 
     var redAlive = this.ships.some(function (s) { return s.alive && s.side === 'red'; });
     var blueAlive = this.ships.some(function (s) { return s.alive && s.side === 'blue'; });
-    if (!this.base.alive) this.finish('劫掠者获胜：采矿枢纽失守');
+    if (!this.base.alive) this.finish('劫掠者获胜：旗舰失守');
     else if (!redAlive) this.finish('联盟获胜：劫掠编队全灭');
     else if (!blueAlive) this.finish('劫掠者获胜：守备舰队全灭');
     else if (this.time > CONFIG.MAX_DURATION) {
       var d = this.director;
       var redCap = this.ships.filter(function (s) { return s.alive && s.side === 'red' && (s.cls === '长矛级' || s.cls === '剃刀级'); }).length;
       var blueCap = this.ships.filter(function (s) { return s.alive && s.side === 'blue' && (s.cls === '磐石级' || s.cls === '剃刀级'); }).length;
-      if (redCap > 0 && blueCap === 0) this.finish('结局 A · 夺火成功：进攻方压制 H-7');
-      else if (redCap === 0 && (blueCap > 0 || this.base.alive)) this.finish('结局 B · 铁壁守成：防守方守住枢纽');
-      else this.finish('结局 C · 长期对峙：双方均无力夺取枢纽');
+      if (redCap > 0 && blueCap === 0) this.finish('结局 A · 夺火成功：进攻方压制 旗舰');
+      else if (redCap === 0 && (blueCap > 0 || this.base.alive)) this.finish('结局 B · 铁壁守成：防守方守住旗舰');
+      else this.finish('结局 C · 长期对峙：双方均无力夺取旗舰');
     }
   };
 

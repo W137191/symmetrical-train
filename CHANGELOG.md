@@ -552,3 +552,223 @@
 ### 验证
 - `tools/postfx-verify.js` 全通过：`plumeCount=9`、`glError=0`、零运行错误；截图 `shots/postfx-on.png` 目视确认银河/星点/太阳星芒正常、红蓝两方舰尾喷流可见，黑屏消失。
 - 回归：`tools/eval.js` 7 项 PASS 且同种子可复现（新增 numId 未扰动模拟），`tools/ui-align-verify.js` 零报错、面板无重叠。
+
+## 2026-12-24 · v0.25.0（从概念推演改造为舰队指挥战役游戏）
+
+用户「把这个变成游戏」。保留已验证的物理 / 战斗 / 渲染核心不动，叠加独立游戏层，玩家由旁观者变为矿业承包联盟指挥官。
+
+### 1. 游戏主控（`js/game.js` 新增）
+- **三关战役**：远距试探 → 饱和突击 → 斩首行动，逐关追加敌我兵力与炮台强化，固定种子保证可复现。
+- **指挥点 CP**：开局按关卡给定 55/65/75，随时间恢复（3/现实秒），击毁敌舰回收 3/10/18 CP，上限 100。
+- **4 个主动技能**（Q/W/E/T，带 CP 消耗与冷却）：
+  - `Q 过载齐射`：全体补满冷却工质、降温 25，并以共享火控情报追加最多 8 枚导弹齐射。
+  - `W 电子干扰`：在来袭导弹群质心投放 3 团诱饵云，由既有 2600km 重捕获机制真实引偏导弹。
+  - `E 紧急修复`：全体恢复 15% 舰体、20% 护盾与部分子系统、降温 22。
+  - `T 呼叫增援`：枢纽旁投放 1 艘剃刀级 + 2 架盾蜂。
+- **全舰队指令**（Z/X/C/V，8s 冷却）：对全部存活己方舰一键下达集火 / 据守 / 突击 / 撤退，复用 `Simulation.issueOrder`。
+- **胜负与评级**：按枢纽完整度、主力存续、用时评 S/A/B，结算面板显示评分与「进入下一关 / 重玩本关」。
+
+### 2. 最小核心增量
+- `js/sim.js`：新增 `Simulation.prototype.spawnShip(cls, side, pos, name)` 统一增援入口，舰艏与初速同向并重新关联机库；既有战斗数值与 7 项基线零改动。
+- `js/main.js`：实例化 `Game`，开场按钮启动战役，重置走 `game.restart()`，主循环调用 `game.onStep(dt)`，暴露 `DEMO.game`。
+- `index.html` / `css/app.css`：新增 `#gamebar`（战役目标 + CP 条）、`#skills`（技能与全舰指令栏）、`#game-toast`、结算评级区；intro 与操作提示改为游戏文案；`#hint` 上移至 180px 避免与技能栏冲突。
+- `js/ui.js`：更新 `#hint` 快捷键说明。
+
+### 3. 验证
+- 新增 `tools/game-verify.js`：12 项玩法断言全通过（开场、HUD、4 技能、冷却拦截、全舰指令、CP 恢复、S 级结算、进入第 2 关并追加兵力、零 JS 报错），截图 `shots/game-play.png`。
+- 修复验证中暴露的两个真实 bug：`spawnShip` 在初始化表达式中引用自身 `s.numId` 导致进第 2 关崩溃；过载齐射原先受单舰探测延迟限制导致有冷却无导弹。
+- 全量回归：`tools/eval.js` 7 项 PASS 且同种子可复现；`ui-align` / `postfx` / `orders` / `log-end` / `heading` 全通过零报错。
+
+## 2026-12-24 · v0.26.0（舰船建模重做 v2）
+
+用户「建模重做」。旧模型是「细长圆筒插四块平板」，舰级之间只有尺寸差别。本次完全重写 `ship-viewer/js/ship.js`，建立逐舰级形态表，并把 `render.js` 的舰船变体映射改为逐舰级对应。
+
+### 1. 建模器 v2（`ship-viewer/js/ship.js`）
+- 新增 `FORMS` 逐舰级形态表：`capital / lancer / bulwark / escort / razor / ewar / drone / shieldbee / stinger / transport`，每级独立定义截面形状、长宽比、脊线、炮塔、散热与特色结构。
+- 新增超椭圆棱面放样 `sectionPoint()` / `sectionAt()`（`diamond / hex / round` 截面），以及任意两点方梁 `strut()`，替代简单圆柱/盒子拼装。
+- 散热翼由四块平板改为桁架式阵列：主梁 + 横向散热片 + 外缘冷光条 + 根部支架。
+- 引擎改为环状聚变推进组；主炮、近防炮、RCS 与航行灯全部按形态表重建。
+- 舰级特色结构：NPB-160 碟形电子战天线、补给艇外置储罐、盾蜂护盾环、刺蜂导弹挂架。
+- 保留热 / 战损 shader uniform（`hull-heat-v2`）与 `buildShip()` 对外接口，坐标约定不变（模型 `+X` 舰艏 / `-X` 舰艉）。
+
+### 2. 渲染映射（`js/render.js`）
+- `SHIP_VARIANTS` 由粗粒度 4 类改为 7 舰级一一映射：`长矛级→lancer`、`磐石级→bulwark`、`补给艇→transport`、`剃刀级→razor`、`NPB-160→ewar`、`盾蜂→shieldbee`、`刺蜂→stinger`。
+
+### 3. NaN 几何修复
+- 新建模两处配置缺省导致 `BufferGeometry.computeBoundingSphere()` 报 NaN：引擎段缺 `mainLen`（默认 `4.6`）、主炮炮管缺 `bodyL`（默认 `11`）。补齐默认值后全属性扫描 2341 个部件几何零 NaN。
+
+### 4. 验证
+- 新增 `tools/model-diag.js`（逐舰级 / 逐部件 / 合并与非合并 / 全属性 NaN 扫描）：`{"total":2341,"bad":[],"badCount":0}`。
+- 新增 `tools/model-verify.js`（10 个 `FORMS` 几何、热/战损 uniform、GL 错误检查 + 7 级统一展示尺寸并列对比图）：`nan:0`、`meshes:161`、`glError:0`、零运行错误；截图 `shots/model-fleet.png` 目视确认 7 级轮廓区分明显、无穿模与发黑。
+- 全量回归：`model-diag` / `model-verify` / `postfx` / `heading` / `game` / `eval`（7 项 PASS 且可复现）/ `ui-align` / `orders` / `log-end` 全通过。
+
+### 5. 补做长时飞行偏离追踪
+- 新增 `tools/flight-deviation-verify.js`：32 艘初始舰（含此前单帧核查的 14 艘推进舰）真实推进 6000 步，每 100 步采样模型舰艏、推进光点、喷流实例与数值状态。
+- 结果：全部采样 `minBow=1`、`minGlow=-1`、喷流实例 985 次采样方向点积 `1`，零 NaN、最大散布 130043.3 有限，无朝向漂移。推进巡航态下速度与 `heading` 反向的样本集中在「减速占位 / 警戒待命 / 靠泊泵注 / 散热 / 交战占位」等反推制动状态，是单主推发动机掉头减速的既有设计，非建模朝向错误。
+- 在 `tools/model-verify.js` 生成的 7 舰对比图上，用橙色徽章与高亮标签标出长时推演中进入「减速占位」（反推制动）的 3 个舰级：剃刀级 ×19、NPB-160 ×8、磐石级 ×7；长矛级 / 补给艇 / 盾蜂 / 刺蜂为 0，保持常态标签。
+
+## 2026-12-24 · v0.27.0（环绕式可独立调节喷嘴）
+
+用户要求在现有舰船周围添加 4~6 个喷嘴，前后左右对称、比例外观朝向一致、独立可调、不遮挡结构且主视角清晰可见。
+
+### 1. 建模器扩展（`ship-viewer/js/ship.js`）
+- 新增 `nozzles` 部件与 `nozzleMounts()` 布局生成器，按 `sectionAt()` 实时取舰体半高/半宽推导挂点、尺寸与支架：
+  - 大型舰（capital / lancer / bulwark / escort / razor / ewar / transport）6 个，无人机（drone / shieldbee / stinger）4 个。
+  - 前对背/腹 `+X`（反推制动）、后对背/腹 `-X`（前进助推）、中对左右舷 `±Z`（横移），前后左右镜像对称。
+  - 自动避开装甲脊 X 区间与散热翼展开范围；喷嘴外置距舰体 `4.5` 单位，半径取 `min(ry,rz)*0.30`，喷口排气方向按局部 `+X` 定义，与舰体 `+X` 舰艏约定一致。
+- 每个喷嘴为独立 `THREE.Group`（喉部 / 扩张钟罩 / 外箍 / 发光内腔 / 短喷流 / 随动支架），`userData` 含 `id / mount / basePos / baseDir / baseSize`；`parts.nozzles` 与 `root.userData.nozzles` 暴露列表。
+- `mergeStatic()` 新增 `noMerge` 子树豁免，喷嘴整体不参与静态合并，合并后仍保留逐喷嘴独立 Group。
+- 独立调节接口：`opts.nozzleConfig`（按 id 覆盖 `pos / dir / size`）、`ShipBuilder.setNozzle(group, cfg)`、`ShipBuilder.getNozzles(shipGroup)`、`ShipBuilder.NOZZLE_LAYOUTS`。
+
+### 2. 验证
+- 新增 `tools/nozzles-verify.js`：10 个 `FORMS` 全检（4~6 个、镜像对称、侧视/俯视外置可见、合并豁免、零 NaN、GL 错误 0），并验证单独改一个喷嘴的 `pos/dir/size` 不影响其他喷嘴，`setNozzle()` 生效。
+- 截图 `shots/nozzles-closeup.png`（3 舰对比）与 `shots/nozzles-detail.png`（磐石级单舰特写）。
+- 全量回归通过。
+
+## 2026-12-24 · v0.28.0（以喷嘴为执行部件的机动控制校验）
+
+用户要求把喷嘴设为控制朝向的核心执行部件，机动前校验当前朝向、目标朝向与机动状态约束，不匹配或违规时阻止状态切换、保持安全状态并返回拒绝原因。
+
+### 1. 机动控制层（`js/maneuver.js` 新增）
+- `RULES` 为 16 个机动状态定义所需喷嘴组（`fore` 前对反推 / `aft` 后对助推 / `lateral` 左右舷横移）、最小朝向点积 `minAlign` 与轴向约束（`forward` / `retro` / `any` / `coast`）；`TRANSITION_BLOCKS` 约束失超、冷漂、撤退、静默等状态的合法迁移。
+- `validate(ship, sim, nextState, desired)` 只校验不修改：依次检查状态合法性、喷嘴执行权限（`nozzleHp` / `attitudeAuthority`）、朝向向量有效性（零向量 / NaN）、状态迁移锁定、所需喷嘴组存在性、当前舰艏与目标朝向夹角、减速占位的反推方向一致性；返回 `{ ok, code, reason, safeState, group, align, angleDeg }`。
+- `request()` 在校验通过后切换状态并授权对应喷嘴组；拒绝时保持安全状态（`safeStateFor`）、`throttle=0` 仅做姿态调整，并把 `{ code, reason, from, to, time }` 写入 `ship.maneuver.lastReject`。
+
+### 2. 接入 AI / 模拟
+- `js/sim.js`：`Ship` 新增 `nozzleCount`（大型 6 / 无人机 4）、`nozzleGroups`、`attitudeAuthority`、`maneuver`；`updateSubsystems()` 按 `nozzleHp` 折算姿态执行权限。
+- `js/ai.js`：`navTo()` 拆出目标朝向 / 推力计算，所有状态提交统一经 `Maneuver.request(ship, sim, state, desired)`，先校验后执行；无人机无侧喷嘴时「规避」自动降级为前后组。
+- `index.html` / `tools/eval.js`：加载 `js/maneuver.js`。
+
+### 3. 验证
+- 新增 `tools/maneuver-verify.js`：18 项断言全通过（喷嘴组配置、朝向 180° 拒绝、反推方向不符拒绝、喷嘴失能/降级、四类状态迁移锁定、非法朝向/未知状态、无人机降级、4000 步真实推演 368 次状态切换零违规并记录拒绝原因统计）。
+- 全量回归通过，`eval.js` 7 项战斗基线 PASS 且同种子可复现。
+- 同步修复 `tools/orders-verify.js` 的 WITHDRAW 用例：原先瞬移位置可能落在 9 万 km 撤退点之外，导致「撤退方向」判据偶发反向；现固定初始位置与背向舰艏，先断言 `HEADING_MISMATCH` 拒绝，再断言喷嘴转向 3 步后授权「受令撤退」，连续 4 次确定性通过。
+
+### v0.28.1 · 机动规则自查与修正（用户质疑「你确定机动是好的」）
+- 自查发现 v0.28.0 的 `RETRO_MISMATCH` 判据错误：AI 的「减速占位 / 远距压制占位」是按距离命名的，近距离微调时 Δv 仍可能顺向，强行要求 `vel·Δv < -0.15` 导致 4000 步内 18325 次拒绝、状态切换从基线 4305 次跌到 368 次，舰船被冻结在状态里。
+- 修正：
+  - 去掉 `RETRO_MISMATCH` 硬拦截，改为按实际 Δv 方向自动选择喷嘴组（顺向微调 `aft` / 反推制动 `fore`），并通过 `advisory` 返回说明；严格保留「舰艏与目标朝向不匹配」`HEADING_MISMATCH` 拦截。
+  - 「警戒待命 / 散热」改为停推安全态（`group:null`），不再要求反推喷嘴组。
+  - 拒绝时的安全态改为明确的「姿态调整」（避免显示「推进」却 `throttle=0`），喷嘴失能独立命名为「喷嘴失能 · 冷漂」，并加 `NOZZLE_LOCK` 迁移约束。
+- 修正后 4000 步对比：状态切换 13178 次（其中 12242 次为进出「姿态调整」）、最长连续停推 2565 步与无校验基线完全相同、基地受创 2300 / 命中 35 / 发射 185 与基线 2300 / 36 / 180 基本一致；拒绝仅剩 7007 次合法 `HEADING_MISMATCH`，零违规迁移。
+
+## 2026-12-24 · v0.29.0（顺航向反推 + 多舰防重叠）
+
+用户确认截图问题为 B：「刹车要顺航向反推，多舰重叠就按这个改」。此前 v0.28 的机动校验只改状态标签与拒绝原因，未改变实际飞行轨迹（关掉校验重跑，倒推点火 9788、贴身对 61781、最小间距 30 km 完全相同）。
+
+### 1. 顺航向反推（`js/maneuver.js` / `js/sim.js` / `js/render.js`）
+- `Maneuver.plan(ship, dvDir)` 把期望 Δv 拆成「舰艏朝向」与「推力方向」：制动（`Δv·vel < -0.15`）时舰艏保持顺航向 `vel`，授权 `fore` 反推组、`thrustSign=-1`；加速时舰艏朝 Δv、授权 `aft` 助推组、`thrustSign=+1`。
+- `sim.js:updateShip` 改为沿 `ship.thrustDir = heading * thrustSign` 积分速度，不再写死 `+heading`；`render.js` 喷流跟随 `thrustDir`，反推时从舰艏向前喷，与建模 v2 的前对喷嘴一致。
+- `js/ai.js:navTo` 先 `Maneuver.plan()` 再 `Maneuver.request()`。
+
+### 2. 多舰防重叠（`js/ai.js`）
+- `separationVelocity()` 对安全间距 `1800 + size*1600` km 内的邻近舰累加排斥速度（权重平方衰减、上限 `1.2*cap`），直接并入 `vWant` 参与速度反馈；靠泊 / 补给跳过。
+
+### 3. 可见指标验证（新增 `tools/maneuver-physics-verify.js`）
+不再以状态机 PASS 代替实际飞行表现，3000 步同种子对比：
+- 倒飞帧数（舰艏·速度 < -0.5）：9788 → **7 / 110160**
+- 顺航向反推实际减速：11404 次反推，**0 次方向错误**
+- 贴身对（<1500 km）：61781 → **10778**（-82.5%）
+- 最小舰间距：30 km → **370 km**
+- 截图时刻 T+00:26:09（`#b335fc8a`、炮台 1/3）：倒飞舰 0~1 艘；截图 `shots/maneuver-fixed.png`（`tools/maneuver-shot.js`）。
+- `eval.js` 7 项战斗基线 PASS 且同种子可复现；全量 13 项回归全部通过。
+
+## 2026-12-24 · v0.30.0（交战距离上调 + 舰级参数重设）
+
+定位「交战距离过小」：`TACTICS.holdRange` 仅 14000 / 22000 km，主力舰末段再 `×0.62`，使「交战」状态带被压到 14.5k～26k km；多类舰传感器偏低，必须先抵近才确认目标。仅调整触发/维持距离与感知范围，伤害、冷却、武器射程与其他战斗规则保持不变。
+
+### 1. 交战占位与探测（`js/config.js` / `js/ai.js`）
+- `TACTICS.holdRange`：蓝 14000 → **24000**，红 22000 → **30000** km；`droneLeash` 保持 26000 / 30000（放宽到 36k/42k 会破坏基地防空、导致部分种子基地零伤害）。
+- 各舰级 `sensor` 上调：长矛 62000→72000、磐石 68000→78000、剃刀 42000→56000、盾蜂 24000→34000、刺蜂 19000→28000、补给艇 34000→44000、NPB-160 72000→80000。
+- `ai.decide()` 占位倍率：主力舰末段 `0.62→0.82`、前段 `1.05→1.10`；无人攻击艇 `0.42→0.95`；无人辅助舰 `0.16→0.22`。
+- 按用户授权重设舰级定位（不改武器/伤害/冷却）：`刺蜂` 隐身 `0.55→0.45`，由深隐身贴身艇改为中距蜂群突击艇，冷/热探测与 24k 占位线匹配；其余舰级保留原隐身系数（继续下调会使 4/5 种子拖到 21600 s 长期对峙）。
+
+### 2. 验证（新增 `tools/engagement-range-verify.js`）
+探针只包裹 `sense()` 记录返回值，不额外调用 `detectedEnemies()`（后者会累加 `detectMap` 污染测量）。同种子 3000 步对比：
+- 首次确认目标：1580 s / 69151 km → **1012 s / 78882 km**
+- 首次进入「交战」：2427 s → **2010 s**
+- 交战距离：中位 21707 → **28317 km**，P10 17013 → **18886 km**，最小 14461 → **15673 km**，采样 1342 → **2797**
+- 11 项验收全 PASS（含 7 项战斗基线 + 同种子可复现）；全量回归（eval / maneuver-verify / maneuver-physics-verify / orders-verify / game-verify / heading-verify / postfx-verify / flight-deviation-verify）全部通过。
+
+## 2026-12-24 · v0.31.0（现有游戏改为太空战舰对射 + 光矛手控）
+
+按用户要求不新建游戏，直接在现有游戏 `index.html` 上改造：去掉小行星基地与无人艇设定，整体改为星海联合舰队 vs 赤潮劫掠舰队的太空战舰激光对射。
+
+### 1. 场景与编队（`js/config.js` / `js/sim.js` / `js/render.js`）
+- 基地重设为**旗舰「光矛-Ⅶ」**：`CONFIG.BASE` 更名及主炮组；`render.js:buildBase` 改为用 `ShipBuilder` 生成巨型旗舰模型（约 2.5 倍主力舰体量，舰艏朝 -X），不再有岩石基地/穹顶/机库；更新为低速姿态微摆。
+- 初始编队移除全部 刺蜂 / 盾蜂：红方改为 3 长矛 + 6 剃刀 + 补给艇 + NPB-160；蓝方改为 1 磐石 + 2 长矛 + 4 剃刀 + 补给艇 + 2 NPB-160；`droneBays=0` 关闭机库放艇。
+- 阵营更名为「星海联合舰队 / 赤潮劫掠舰队」，全部 HUD、日志、结算与开场文案将 基地/枢纽/炮台/无人机 → 旗舰/主炮组/护航舰；UI 战力条与详情面板的"无人机"统计改为"护卫舰/护航舰"（剃刀级）。
+- 战役关卡增援改为主力舰/护卫舰，呼叫增援改为 2 艘剃刀级，避免再出现无人艇。
+
+### 2. 光矛手控（`js/laser-control.js` + `#laserfx` 叠加层）
+- 现有游戏新增"光矛手控"模式（时间条按钮或 `L`，`Esc` 退出）：鼠标瞄准红方舰船自动捕获并累积锁定进度，满锁定后按住左键，旗舰主炮通过 `sim.damage()` 持续造成真实伤害，3D 光束由 `render.js:syncBeams` 绘制。
+- 2D 叠加层绘制锁定框、进度弧、准星、命中火花/冲击环/伤害数字/击穿提示；独立面板显示锁定、热量与状态；过热后锁死至 35% 以下。
+- `sim.js` 增加 `manualBeam` 供渲染层读取；`main.js` 主循环每帧调用 `LaserControl.update(dt)`。
+
+### 3. 验证
+- 新增 `tools/laser-control-verify.js`：真实启动游戏 → 开始战役 → 开启手控 → 自动对准敌舰锁定开火，9 项全 PASS（锁定、光束、伤害、命中反馈、面板、关闭清理、零错误），截图 `shots/laser-control.png`。
+- `eval.js` 7 项战斗基线 PASS 且可复现；`game-verify` 12 项 PASS；`orders-verify` / `heading-verify` / `postfx-verify` 通过；`maneuver-verify` 修正无人机用例来源后通过。
+
+## 2026-12-24 · v0.31.1（时间条挤压缩字修复 + 光矛武器收尾）
+- 根因：`#timebar` 绝对定位 `left:50%` 且宽自动，可用宽度只有 50vw；新增「光矛手控」按钮后内容超宽，`.tb-btn{min-width:0}` 允许 flex 压缩，中文按字换行导致「子弹时间 / 光矛手控」竖排。
+- 修复：`#timebar{width:max-content;max-width:calc(100vw - 24px)}`、`.tb-btn{flex:0 0 auto;white-space:nowrap}`，≤960px 隐藏倍速副标签并收紧间距；`#hint` 上移到 196px 避开技能栏；`#laser-panel` 下移到 104px 避免遮挡 `#gamebar`。
+- 光矛手控收尾：明确脊线主炮独立于三座炮组（0/3 时仍可用），推演结束/旗舰被击沉自动退出；提示文案补充 `L 光矛手控`。
+- 验证：`tools/laser-control-verify.js` 扩展至 13 项全 PASS（含 1080×930 布局无溢出/不竖排/不遮挡、炮组全毁仍可照射、结束自动退出），新截图 `shots/laser-control-1080.png`；`eval.js` 7 项基线 PASS。
+
+## 2026-12-24 · v0.32.0（新增武器 EM-1 电磁脉冲雷）
+
+- 新增 `CONFIG.WEAPONS['EMP-1']`「EM-1 电磁脉冲雷」：范围破盾 / 电子压制支援武器。伤害 95（空爆衰减最低 40%）、射程 36,000 km、冷却 26 s、单舰上限 8 枚、空爆半径 6,500 km、额外剥离护盾 180、电磁压制 35 s（目标激光输出 ×0.75）、近防拦截率 ×0.35、不受诱饵影响。
+- 获取/装备：新增主动技能「军械补给」（Y，30 CP，26 s 冷却），按舰级为全舰队装备/补弹（长矛/磐石 ×2、剃刀 ×1）；`Simulation.equipWeapon()` 动态写入 `ship.loadout` / `stock` / `cooldown`。初始不携带 EMP-1，既有对局基线不变。
+- 使用：AI `fireAt` 读取动态挂载表，EM-1 排在 RG-1 / PL-1 之前；`过载齐射` 优先发射 EM-1；新增 `Simulation.empBurst()` 处理空爆破盾、范围衰减与压制；详情面板/CSV 增加电磁压制状态。
+- 验证：新增 `tools/emp-weapon-verify.js` 20 项 PASS；`game-verify.js` 13 项 PASS（含军械补给 +10 枚、过载齐射含 EM-1）；`eval.js` 7 项基线 PASS（既有武器与初始配装未受影响）；`laser-control-verify.js` 14 项 PASS（含 1080 宽度新增第 5 技能后布局不溢出）。
+
+## 2026-12-24 · v0.33.0（可换装激光武器 LS-1 光矛舰载激光炮）
+
+- 新增 `CONFIG.LASER_WEAPONS['LS-1']`：12 GW / 22 m 口径 / 1 门 / 30,000 km 射程，伤害复用 `CONFIG.PHYS` 辐照度-烧蚀-稳定度公式；无实弹，`heatPerSec 0.8`，热量 ≥92 过热锁死并强制冷却 10 秒（或降到 45 提前解除）；装备表：长矛/磐石/剃刀各 1 门。
+- `js/sim.js`：`Ship` 增加实例级 `laser` 副本 / `laserName` / `laserSpecKey` / `laserOverheated` / `laserLockUntil`；开火逻辑改读 `ship.laser`；新增 `Simulation.equipLaser()`；过热期间停火、恢复后继续照射；保留散热翼全毁哑火、电磁压制 ×0.75、红外致盲 ×0.68 等既有规则。
+- `js/game.js`：「军械补给」(Y) 同时为全舰队换装 LS-1 并补入 EM-1；重复使用只补弹不重复换装。
+- `js/ui.js`：舰船详情显示当前主激光型号、功率、射程、存活与过热状态。
+- 验证：新增 `tools/laser-weapon-verify.js` 19 项 PASS；`game-verify.js` 14 项 PASS（含 7 艘换装 LS-1）；`eval.js` 7 项基线 PASS；`emp-weapon-verify.js` 20 项 PASS；`ui-align-verify.js` 无运行错误。
+
+## 2026-12-24 · v0.34.0（舰船比例统一：整舰长度按实际包围盒 = 7.0 × size，旗舰 = 2.5 × 磐石级）
+
+- 根因：`render.js` 缩放用 `targetLen / SHIP.hull.length(490)` 换算，但 `SHIP.hull.length` 只覆盖舰体 ±245，未计各舰型外伸量不同的主炮炮管（+6.5~+46.5）与引擎尾焰（-22~-54）；实测各舰型包围盒长 511~589.5，整舰相对 `CLASSES.size` 虚长 4%~20% 且各舰级不一致（如长矛/剃刀实际长度比 1.88，设计比 1.685），磐石与长矛的体量差被压缩。
+- `ship-viewer/js/ship.js`：新增 `ShipBuilder.modelSize(variant)`，按舰型实测未缩放实际包围盒（length/width/height/minX/maxX）并缓存；随 `ShipBuilder` 导出。
+- `js/render.js`：新增 `SHIP_LEN_PER_SIZE = 7.0`、`FLAGSHIP_MULT = 2.5`、`FLAGSHIP_REF_CLS = '磐石级'` 与 `shipLenOf / variantModelLen / modelScaleFor`；`makeShipMesh` 改为按实际包围盒换算，使整舰实际长度严格 = `7.0 × size`（长矛 10.85 / 磐石 12.95 / 剃刀 6.44 / 补给艇 8.4 / NPB-160 3.64）；`syncShips` 的 `cLen` 与尾部喷流、尾焰光点锚点统一改用 `shipLenOf` 与模型实际舰艉 `sternZ`；网格 `userData` 记录 `targetLen / modelLen / modelScale` 供核查。
+- 旗舰：`buildBase` 不再写死 `34`，改为 `2.5 × 磐石级整舰长度 = 32.375`（修正此前注释「2.5 倍」与实现约 2.6~3.1 倍不符）；`render()` 中 `baseGroup.rotation.y += dt*0.012` 持续自转改为 `Math.PI + sin(t*0.22)*0.03` 低速姿态微摆（±1.7°）。
+- 验证：新增 `tools/scale-verify.js`（10 舰型 `modelSize` 与实测包围盒一致、7 舰级整舰长度 = 7×size 误差 ≤2%、舰级长度比 = size 比、旗舰 = 2.5×磐石级、微摆范围 ≤0.075 且零错误）全部 PASS，截图 `shots/scale-check.png`；清理临时脚本 `tools/_scale-diag.js`。
+- 回归：`eval.js` 7 项基线 PASS；`game-verify.js` 14 项 PASS；`laser-control-verify.js` 12 项 PASS；`heading-verify.js`（舰艏/朝向/推进光点/喷流方向）通过；`model-verify.js`、`nozzles-verify.js`、`postfx-verify.js` 通过；`ui-align-verify.js` 页面诊断无运行错误（仅临时目录清理 EBUSY）。
+
+## 2026-12-24 · v0.35.0（彻底修复舰船/导弹/编队「四处乱飞」）
+
+用户截图显示舰队仍围绕旗舰挤成一团、舰体姿态乱转、大型尾焰/速度线横穿画面。逐帧诊断定位到多处叠加根因：
+
+1. **方向插值把「已对准」误判成「掉头」**（`sim.js:lerpDir`）：原判据 `sinA < 1e-4` 在 ang≈0 与 ang≈π 都成立；舰船/导弹一旦对准 desired，就落入 180° 半圆分支瞬间翻转反向，再转回来、再翻转，形成永久原地打转/乱飞。现仅在 `ang > π - 1e-3`（真反向）走半圆分支，且水平航向绕竖直轴掉头，不再翻成垂直。
+2. **转向速度按比例而非角速度**（`sim.js:updateShip`）：旧代码把 `dt*turnRate` 直接当 slerp 比例，大角度转向时一步甩出 90°+。现按 `angleStep = min(hAng, turnRate*dt)` 严格限速；并加航向俯仰硬限幅 `|heading.y| ≤ 0.38`。
+3. **渲染朝向在航向过 -Z 时滚转翻面**（`render.js`）：`quaternion.setFromUnitVectors(+Z, heading)` 在反向处任意选轴导致 180° 翻滚（实测 116 次/小时）。现改为平行输运连续姿态（舰艏/上向量逐帧随动），不依赖世界 +Y 重建基，航向接近垂直也不翻面。
+4. **视觉尺度远大于战术间距**（`config.js` / `render.js` / `ai.js` / `sim.js`）：整舰 7.0×size（旗舰 32.4 单位）而占位半径只有 20~25 单位、防撞间距 2~5 单位 → 必穿插。新增统一 `CONFIG.VISUAL`：`lenPerSize 4.0`、旗舰 2.5×磐石级（18.5 单位）、间距余量 1.35、旗舰胶囊半径比 0.21；render 缩放、AI 防撞、sim 硬约束全部读同一处。`focus/focusOnId` 与滚轮下限改为按舰长自适应，保持特写构图。
+5. **编队种子碰撞与占位点撞车**（`ai.js`）：`ship.id.charCodeAt(1)` 只取编号第一位（s1/s10/s11 同号）→ 多舰共享绕行相位/编队槽位；且蓝方 10 舰抢 1 个占位点、红方同 flank 共享 1 个点。现改用唯一 `ship.numId`，蓝方 4 列×3 排、红方弧形 4 列×2~3 排固定槽位（间距 1.3~1.5 万 km）。
+6. **绕行与到达控制器极限环**（`ai.js` / `maneuver.js`）：
+   - `orbitWaypoint` 改为水平圆轨道 + 唯一相位槽（0.618 rad 黄金角）+ 按 `rH=√(r²−Δy²)` 保持 3D 距离，不再用当前径向现算平面导致航点随自身滚动；
+   - 接近改走当前径向入轨点（`entryWaypoint`），不再直冲目标质心或从正上/下方垂直俯冲；
+   - 绕行/靠泊叠加目标速度前馈 `opts.baseVel`，靠泊伙伴粘性保持并按相对速度刹车距离提前制动；补给艇加速度 0.012→0.12（`pJetTW 22→90`）、伙伴选择粘性化，解除长时追逐；
+   - `navTo` 增加制动距离限速 `vBrake=√(2ar·0.75)` 与比例推力（去掉 0.05 推力下限）；`Maneuver.plan` 制动阈值 2→0.1 km/s（消除停船瞬间 180° 掉头）；占位/靠泊停止条件加滞回；`散热` 状态改为真正停推滑行不原地转向；
+   - 相邻舰软排斥 + `Simulation.resolveClearance()` 硬约束（舰间距 ≥ 半长和×1.03；旗舰胶囊禁入区 ≥ 侧向半径 + 本舰半长×1.02），任何时刻零穿插。
+7. **初始编队整体移到旗舰舰艏外侧**：蓝方 10 舰原坐标 x −6k~−22k 落在旗舰 22,200 km 舰体内，现全部部署在旗舰前方 −13k~−28k 并互相留出间距。
+
+验证：
+- 新增 `tools/motion-verify.js`：真实启动游戏推进 3600 s，`pairOverlap=0`、`shipBaseOverlap=0`、`rollFlips=0`、`maxPitch=0.38`、单步最大转向 31.7°（≤turnRate 上限）、单舰平均转向 ≤5.5°/s、导弹最大单步转向 0.1°、`maxSpeed 40 km/s`、`maxDist 129,567 km < 空域 200,000`、NaN=0、GL/运行错误 0，全部 PASS，截图 `shots/motion-check.png`。
+- 截图复核 `shots/motion-fix-1053.png`（T+17:33）与 `shots/motion-fix-2437.png`（T+40:37，与用户截图同刻度）：舰队按槽位分散、标签可读、无大型尾焰横穿与模型挤叠。
+- 回归：`eval.js` 7 项基线 PASS（可复现）；`game-verify` 14 项 PASS；`laser-control-verify` 14 项 PASS；`maneuver-verify`、`maneuver-physics-verify`（倒飞 0、错误反推 0、最小间距 3694 km）、`orders-verify`、`flight-deviation-verify`（21 舰 6000 步零偏离）、`engagement-range-verify` 11 项、`emp-weapon-verify` 20 项、`laser-weapon-verify` 19 项、`scale-verify`、`heading-verify`、`model-verify`、`nozzles-verify`、`postfx-verify`、`log-end-verify` 全部通过；`ui-align-verify` 页面诊断无报错（仅 Windows 临时目录清理 EBUSY）。
+
+## 2026-12-24 · v0.36.0（战舰飞行/转向改为带惯性的转向式飞控）
+
+- 新增 `js/flight-control.js`（唯一写 `ship.heading / ship.vel / ship.pos` 的飞行控制模块）：
+  - 状态：`ship.pos / ship.vel / ship.heading / ship.omega / ship.angularVelocity / ship.flight{speed, desiredHeading, desiredSpeed, omega, ...}`；
+  - 参数：`maxTurnRateDeg 90°/s`、`maxTurnPerFrameDeg 85°`、`turnSmoothTau 0.35s`、`maxFrameDt 0.1s`、`maxSubstep 0.025s`、`minSpeedRatio 0.3`、`maxSpeedCap 42 km/s`、`minMaxSpeed 24`、`speedBudgetRatio 0.085`、`accelMult 1.0`、`minAccel 1.5 km/s²`、`decelMult 1.6`、`slowAngleDeg 120°`、`slowSpeedFactor 0.55`、`pitchLimitY 0.28`、`targetHoldSec 2.0s`、`targetSwitchThreshold 0.12`；
+  - 每帧只接收 `desired_heading + desiredSpeed`：指数平滑 → 最短弧限角速度（单帧 ≤ maxTurnRate×dt 且 ≤ 85°）→ 大角度只减速不反转（速度 ≥ minSpeed）→ 加减速限幅积分 → 速度方向严格跟随朝向 → 位置积分（世界 dt = 帧 dt × TIME_SCALE）；`dt` 上限保护 + 内部固定子步。
+  - 目标选择滞后 `FlightControl.selectTarget`：目标保持 ≥2 实时秒或评分优势超阈值才切换，短时丢失视野保持原目标。
+- `js/ai.js`：`navTo` 改为只合成并提交唯一 `desired`（desired_heading）与 `desiredSpeed`，不再走 `Maneuver.plan` 改姿态或直接写速度；`stableTarget` 接入目标滞后；分离/旗舰避让仍是合成向量的一部分，靠泊分离改为保留视觉最小间距并用较大权重避免穿插；`decide` 每帧复位 `desiredSpeed`。仍保留推进需求 `throttle` 提示供热负荷/隐身既有逻辑。
+- `js/sim.js`：`updateShip` 删除旧的 heading 限速 slerp、推力直接加 vel、pos 积分与位置硬推 `resolveClearance`，统一调用 `FlightControl.update(ship, this, dt / TIME_SCALE)`；除初始 spawn 外不再有旁路写 heading/vel/pos。初始游隼补给艇位置外移避免开局重叠。
+- `index.html` 引入 `js/flight-control.js`；Node 测试工具加载清单同步加入该模块；`orders-verify` 的撤退转向等待步数按新 90°/实时秒限速放宽；新增 `tools/steering-verify.js`。
+- 验证：`tools/steering-verify.js` 全 PASS——600 帧（10 秒）逐帧日志写入 `shots/steering-10s.log`；合成场景最大单帧转角 1.5000°（=90°/s×1/60，上限 1.5000°）、最大 Δspeed 0.047 km/s、velocity 反向 0、vel/heading 偏差 ≤1e-6°；真实推演 3600 步单步最大转角 1.5000°、velocity 反向 0、速度越界 0、Δspeed 上限比 1.000、位置硬推 0（残差 0.000 km）、目标早切换 0。回归：`eval.js` 7 项基线 PASS；`motion-verify`（pairOverlap 0、shipBaseOverlap 0、rollFlips 0、maxPitch 0.28）PASS；`game-verify`、`orders-verify`、`maneuver-verify`、`maneuver-physics-verify`、`heading-verify`、`laser-control-verify`、`laser-weapon-verify`、`emp-weapon-verify`、`scale-verify` 全部通过。

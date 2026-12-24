@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>超视距战争｜小行星采矿基地争夺战推演</title>
-  <link rel="stylesheet" href="css/app.css?v=20261213b">
+  <title>超视距战争｜舰队指挥战役</title>
+  <link rel="stylesheet" href="css/app.css?v=20261224a">
 </head>
 <body>
   <!-- 图标集中在这里，全部为内联 SVG，不依赖外部图标库 -->
@@ -20,12 +20,26 @@
 
   <canvas id="stage"></canvas>
   <canvas id="hud"></canvas>
+  <canvas id="laserfx" aria-hidden="true"></canvas>
+
+  <!-- 旗舰主炮手控面板（按 L 切换） -->
+  <aside id="laser-panel" class="panel hidden">
+    <div class="panel-hd"><span>光矛手控 · 旗舰主炮</span><span id="laser-state">扫描目标</span></div>
+    <div class="laser-row"><span>锁定</span><b id="laser-lock-val">—</b></div>
+    <div class="laser-row"><span>热量</span><b id="laser-heat-val">0%</b></div>
+    <div class="laser-meter"><i id="laser-heat-fill"></i></div>
+    <div class="laser-foot">鼠标瞄准敌舰 · 按住左键开火 · <kbd>L</kbd> 退出<br>光矛主炮独立于三座炮组 · 过热后冷却至 35% 可用</div>
+  </aside>
   <div id="labels" aria-hidden="true"></div>
+
+  <!-- 顶部中央：战役目标与指挥点 -->
+  <div id="gamebar" class="panel"></div>
+  <div id="game-toast"></div>
 
   <!-- 左上：推演信息 -->
   <aside class="panel" id="info">
     <div class="title">超视距战争</div>
-    <div class="sub">小行星采矿基地争夺战 · 一次性概念推演</div>
+    <div class="sub">主力舰激光对决 · 舰队指挥战役</div>
     <div class="phase" id="m-phase">—</div>
     <div class="row"><span>战场时间</span><b id="clock">T+00:00:00</b></div>
     <div class="row"><span>时间流速</span><b id="m-rate">1×</b></div>
@@ -36,19 +50,19 @@
     <div class="row"><span>确定性校验</span><b id="m-hash">—</b></div>
     <div class="row"><span>交战距离</span><b id="m-range">—</b></div>
     <div class="row"><span>光行时</span><b id="m-lag">—</b></div>
-    <div class="row"><span>激光炮台</span><b id="m-turrets">—</b></div>
+    <div class="row"><span>激光主炮组</span><b id="m-turrets">—</b></div>
     <div class="row"><span>联盟存续</span><b id="m-blue">—</b></div>
     <div class="row"><span>劫掠者存续</span><b id="m-red">—</b></div>
   </aside>
 
-  <!-- 右上：双方舰队战况（照参考作品 fa/fb：主力舰 / 无人机 / 导弹 三行） -->
+  <!-- 右上：双方舰队战况（照参考作品 fa/fb：主力舰 / 护航舰 / 导弹 三行） -->
   <aside class="panel" id="forces">
     <div class="fleet a">
-      <div class="fleet-name"><span class="dot a"></span>矿业承包联盟 · 守备序列</div>
+      <div class="fleet-name"><span class="dot a"></span>星海联合舰队 · 守备序列</div>
       <div id="fa" class="fstats"></div>
     </div>
     <div class="fleet b">
-      <div class="fleet-name"><span class="dot b"></span>自由劫掠联合体 · 进攻序列</div>
+      <div class="fleet-name"><span class="dot b"></span>赤潮劫掠舰队 · 进攻序列</div>
       <div id="fb" class="fstats"></div>
     </div>
     <div id="balance" class="balance">
@@ -90,10 +104,16 @@
     <button id="btn-bullet" class="tb-btn" title="子弹时间：交战瞬间慢放（B）">
       <span>子弹时间</span><i>B</i>
     </button>
+    <button id="btn-laser" class="tb-btn" title="接管旗舰主炮：锁定并射击敌舰（L）">
+      <span>光矛手控</span><i>L</i>
+    </button>
     <button class="tb-btn" data-action="reset" title="重置推演">
       <svg><use href="#i-reset"/></svg><span>重置</span>
     </button>
   </footer>
+
+  <!-- 底部中央：指挥技能与全舰指令 -->
+  <div id="skills" class="panel"></div>
 
   <!-- 进度条与读数 -->
   <div id="statusbar">
@@ -115,8 +135,9 @@
       <div class="end-result" id="end-result">—</div>
       <div class="end-rule"></div>
       <div class="end-stats" id="end-stats"></div>
+      <div id="game-end-extra" class="game-end-extra hidden"></div>
       <div class="end-actions">
-        <button id="end-replay" class="btn btn-primary">重新推演</button>
+        <button id="end-replay" class="btn btn-primary">重玩本关</button>
         <button id="end-close" class="btn">查看战场</button>
       </div>
       <div class="end-foot">所有数值由推演模型实时结算 · 无预置剧本</div>
@@ -125,19 +146,21 @@
 
   <div id="intro" class="intro">
     <div class="intro-inner">
-      <div class="intro-kicker">ONE-OFF CONCEPT SIMULATION</div>
+      <div class="intro-kicker">FLEET COMMAND CAMPAIGN</div>
       <h1>超视距战争</h1>
-      <p>远未来 · 太阳系航运网 · 小行星采矿基地争夺战</p>
-      <p class="intro-note">这是一份为科幻世界观储备设定用的推演演示，不是游戏。<br>所有数值由内置物理与战术模型实时计算。</p>
-      <button id="intro-btn" class="btn btn-primary">进入推演</button>
+      <p>远未来 · 太阳系航运网 · 主力舰激光对决</p>
+      <p class="intro-note">你是星海联合舰队的舰队指挥官。守住旗舰「光矛-Ⅶ」，<br>用指挥点释放战术技能、调度全舰队，击退三波劫掠攻势；按 <kbd>L</kbd> 可接管旗舰主炮直接锁定射击。</p>
+      <button id="intro-btn" class="btn btn-primary">开始战役</button>
     </div>
   </div>
 
   <script src="js/vendor/three.min.js"></script>
   <script src="js/config.js"></script>
+  <script src="js/flight-control.js"></script>
   <!-- 复用舰船结构展示子项目的深空舰船建模 -->
   <script src="ship-viewer/js/config.js"></script>
   <script src="ship-viewer/js/ship.js"></script>
+  <script src="js/maneuver.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/sim.js"></script>
   <script src="js/sky-shaders.js"></script>
@@ -148,6 +171,8 @@
   <script src="js/postfx.js"></script>
   <script src="js/render.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/game.js"></script>
   <script src="js/main.js"></script>
+  <script src="js/laser-control.js"></script>
 </body>
 </html>

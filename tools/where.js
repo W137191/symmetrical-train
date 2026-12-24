@@ -4,7 +4,7 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 global.window = global;
 const root = path.join(__dirname, '..', 'js');
-['config.js', 'ai.js', 'sim.js'].forEach((f) =>
+['config.js', 'flight-control.js', 'ai.js', 'sim.js'].forEach((f) =>
   vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f }));
 
 const s = new Simulation(20261211);
