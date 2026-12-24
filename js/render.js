@@ -778,8 +778,6 @@
     var screen = {};  // id -> {sx, sy, z, ship}
 
     // 投影所有存活舰船 + 旗舰到屏幕坐标。
-    // 护航舰（盾蜂/刺蜂）数量多、总览时标签会挤成一团，参考作品只给主力单位打标签，
-    // 这里同样按舰级筛选：主力/护卫/补给/电子舰显示标签，无人艇只画标记不画标签框。
     var LABEL_CLS = { '长矛级': 1, '磐石级': 1, '剃刀级': 1, '补给艇': 1, 'NPB-160': 1 };
     sim.ships.forEach(function (ship) {
       if (!ship.alive) return;
@@ -797,7 +795,7 @@
     });
     // 旗舰标记
     if (sim.base && sim.base.alive) {
-      var bp = scenePos(sim.base.pos).project(this.camera);
+      var bp = scenePos(sim.base.pos).project(self.camera);
       if (bp.z <= 1 && Math.abs(bp.x) <= 1.3 && Math.abs(bp.y) <= 1.3) {
         screen['base'] = {
           sx: (bp.x * 0.5 + 0.5) * w,
@@ -811,19 +809,21 @@
 
     // 阵营色（参考作品 --a 青 / --b 橙）
     var COL = { blue: '#5fd8ff', red: '#ff9a4d' };
+    var BASE_FONT = '600 12px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+    var SHIP_FONT = '11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+    var SUB_FONT = '10px Consolas,"SF Mono",Menlo,monospace';
 
-    Object.keys(screen).forEach(function (id) {
-      var m = screen[id];
+    var items = Object.keys(screen).map(function (id) { return screen[id]; });
+
+    // 1) 先画全部战略标记（菱形 / 圆点 + 十字），不受标签避让影响
+    items.forEach(function (m) {
       var color = m.kind === 'base' ? '#ffffff' : COL[m.ship.side];
       var c = m.sx, l = m.sy;
-
       ctx.save();
       ctx.strokeStyle = color;
       ctx.fillStyle = color + '28';
       ctx.lineWidth = m.kind === 'base' ? 1.8 : 1.3;
-
       if (m.kind === 'base') {
-        // 旗舰：双层菱形（外 14 描边 + 内 9 填充）
         [14, 9].forEach(function (t) {
           ctx.beginPath();
           ctx.moveTo(c, l - t);
@@ -835,7 +835,6 @@
           ctx.stroke();
         });
       } else {
-        // 舰船：圆点 + 中心十字
         ctx.beginPath();
         ctx.arc(c, l, 6, 0, Math.PI * 2);
         ctx.fill();
@@ -847,9 +846,45 @@
         ctx.lineTo(c, l + 3);
         ctx.stroke();
       }
+      ctx.restore();
+    });
 
-      // 标签框 + 名称 + 副标签数据（无人艇只画标记，不画标签框，避免总览挤成一团）
-      if (m.kind !== 'ship' || m.showLabel) {
+    // 2) 标签屏幕空间避让布局：
+    //    优先级：旗舰 > 选中舰 > 主力舰 > 电子舰 > 护卫舰 > 补给艇；
+    //    每个标签尝试右/左、上/下的候选位置，并避开所有标记与其他标签；
+    //    空间不足时隐藏次要标签（标记仍保留），避免标签糊成一团。
+    var PRIORITY = { '磐石级': 6, '长矛级': 5.5, 'NPB-160': 4, '剃刀级': 3.5, '补给艇': 2.5, '盾蜂': 1, '刺蜂': 0.5 };
+    var obstacles = [];   // 所有战略标记的保留框
+    items.forEach(function (m) {
+      var r = m.kind === 'base' ? 15 : 8;
+      obstacles.push({ x: m.sx - r, y: m.sy - r, w: r * 2, h: r * 2 });
+    });
+    var placed = [];
+    var hidden = 0;
+    function rectHit(a, b, pad) {
+      return !(a.x + a.w + pad <= b.x || b.x + b.w + pad <= a.x ||
+               a.y + a.h + pad <= b.y || b.y + b.h + pad <= a.y);
+    }
+    function freeRect(r) {
+      if (r.x < 4 || r.y < 4 || r.x + r.w > w - 4 || r.y + r.h > h - 4) return false;
+      var i;
+      for (i = 0; i < placed.length; i++) if (rectHit(r, placed[i], 3)) return false;
+      for (i = 0; i < obstacles.length; i++) if (rectHit(r, obstacles[i], 1)) return false;
+      return true;
+    }
+
+    var labelItems = items.filter(function (m) { return m.kind === 'base' || m.showLabel; });
+    labelItems.forEach(function (m) {
+      m._priority = m.kind === 'base' ? 100 : (self.selectedId === m.ship.id ? 90 : (PRIORITY[m.ship.cls] || 1));
+    });
+    labelItems.sort(function (a, b) {
+      if (b._priority !== a._priority) return b._priority - a._priority;
+      return (a.ship ? a.ship.id : '').localeCompare(b.ship ? b.ship.id : '');
+    });
+
+    labelItems.forEach(function (m) {
+      var color = m.kind === 'base' ? '#ffffff' : COL[m.ship.side];
+      var c = m.sx, l = m.sy;
       var label = m.kind === 'base' ? m.name : m.ship.name;
       var sub = null;
       if (m.kind === 'ship') {
@@ -857,37 +892,81 @@
         var hullPct = Math.round(m.ship.hull / m.ship.maxHull * 100);
         sub = spd.toFixed(1) + ' km/s · ' + hullPct + '%';
       }
-      var tx = c + (m.kind === 'base' ? 18 : 10);
-      var ty = l - (m.kind === 'base' ? 16 : 8);
-
-      ctx.font = m.kind === 'base'
-        ? '600 12px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif'
-        : '11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.font = m.kind === 'base' ? BASE_FONT : SHIP_FONT;
       var wLabel = ctx.measureText(label).width;
-      ctx.font = '10px Consolas,"SF Mono",Menlo,monospace';
+      ctx.font = SUB_FONT;
       var wSub = sub ? ctx.measureText(sub).width : 0;
-      var boxW = Math.max(wLabel, wSub) + 10;
+      var boxW = Math.ceil(Math.max(wLabel, wSub)) + 10;
       var boxH = sub ? 29 : 17;
 
-      ctx.fillStyle = 'rgba(6,12,20,0.72)';
-      ctx.fillRect(tx - 4, ty - 8, boxW, boxH);
-      ctx.strokeStyle = color + '88';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(tx - 4, ty - 8, boxW, boxH);
+      // 候选左上角坐标：优先默认侧（右侧/上方），再左右换边、上下错层
+      var preferRight = c < w * 0.68;
+      var sides = preferRight ? [1, -1] : [-1, 1];
+      var baseY = m.kind === 'base' ? l - 24 : l - 16;
+      var gapX = m.kind === 'base' ? 18 : 12;
+      var cands = [];
+      sides.forEach(function (side) {
+        var bx = side > 0 ? c + gapX : c - gapX - boxW;
+        cands.push({ x: bx, y: baseY });
+        cands.push({ x: bx, y: l + 8 });
+        for (var k = 1; k <= 7; k++) {
+          var step = (boxH + 4) * k;
+          cands.push({ x: bx, y: baseY - step });
+          cands.push({ x: bx, y: baseY + step });
+        }
+      });
+      cands.push({ x: c - boxW / 2, y: baseY - boxH - 2 });
+      cands.push({ x: c - boxW / 2, y: l + 14 });
 
+      var chosen = null;
+      for (var ci = 0; ci < cands.length; ci++) {
+        var r = { x: Math.round(cands[ci].x), y: Math.round(cands[ci].y), w: boxW, h: boxH };
+        if (freeRect(r)) { chosen = r; break; }
+      }
+      if (!chosen) {
+        if (m.kind === 'base' || m._priority >= 90) {
+          // 旗舰与选中舰必须有标签：退回默认位置并后画覆盖
+          chosen = { x: Math.round(c < w * 0.68 ? c + gapX : c - gapX - boxW), y: Math.round(baseY), w: boxW, h: boxH };
+        } else {
+          hidden++;
+          return;
+        }
+      }
+      placed.push(chosen);
+
+      ctx.save();
+      // 标签被推离默认位置时画一条细引导线，保持与该舰标记的对应关系
+      var defX = c < w * 0.68 ? c + gapX : c - gapX - boxW;
+      var shifted = Math.abs(chosen.x - defX) > 2 || Math.abs(chosen.y - baseY) > 2;
+      if (shifted) {
+        var lx = Math.max(chosen.x, Math.min(c, chosen.x + chosen.w));
+        var ly = Math.max(chosen.y, Math.min(l, chosen.y + chosen.h));
+        ctx.globalAlpha = 0.45;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(c, l);
+        ctx.lineTo(lx, ly);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = 'rgba(6,12,20,0.78)';
+      ctx.fillRect(chosen.x, chosen.y, chosen.w, chosen.h);
+      ctx.strokeStyle = color + '99';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(chosen.x + 0.5, chosen.y + 0.5, chosen.w - 1, chosen.h - 1);
       ctx.fillStyle = color;
-      ctx.font = m.kind === 'base'
-        ? '600 12px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif'
-        : '11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
-      ctx.fillText(label, tx + 1, ty);
+      ctx.font = m.kind === 'base' ? BASE_FONT : SHIP_FONT;
+      ctx.fillText(label, chosen.x + 5, chosen.y + 8);
       if (sub) {
         ctx.fillStyle = '#cfe6f5';
-        ctx.font = '10px Consolas,"SF Mono",Menlo,monospace';
-        ctx.fillText(sub, tx + 1, ty + 13);
-      }
+        ctx.font = SUB_FONT;
+        ctx.fillText(sub, chosen.x + 5, chosen.y + 21);
       }
       ctx.restore();
     });
+    this._hudLabelRects = placed;
+    this._hudLabelHidden = hidden;
 
     // 选中舰 → 目标的白色虚线连线（参考作品）
     if (this.selectedId && screen[this.selectedId]) {
@@ -913,6 +992,8 @@
         }
       }
     }
+    // 调试计数供界面布局验证读取
+    this._hudLabelStats = { total: labelItems.length, drawn: placed.length, hidden: hidden };
   };
 
   // 供 drawHud 取目标用（避免重复实现 getTarget）

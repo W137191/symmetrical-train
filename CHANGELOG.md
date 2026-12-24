@@ -772,3 +772,10 @@
 - `js/sim.js`：`updateShip` 删除旧的 heading 限速 slerp、推力直接加 vel、pos 积分与位置硬推 `resolveClearance`，统一调用 `FlightControl.update(ship, this, dt / TIME_SCALE)`；除初始 spawn 外不再有旁路写 heading/vel/pos。初始游隼补给艇位置外移避免开局重叠。
 - `index.html` 引入 `js/flight-control.js`；Node 测试工具加载清单同步加入该模块；`orders-verify` 的撤退转向等待步数按新 90°/实时秒限速放宽；新增 `tools/steering-verify.js`。
 - 验证：`tools/steering-verify.js` 全 PASS——600 帧（10 秒）逐帧日志写入 `shots/steering-10s.log`；合成场景最大单帧转角 1.5000°（=90°/s×1/60，上限 1.5000°）、最大 Δspeed 0.047 km/s、velocity 反向 0、vel/heading 偏差 ≤1e-6°；真实推演 3600 步单步最大转角 1.5000°、velocity 反向 0、速度越界 0、Δspeed 上限比 1.000、位置硬推 0（残差 0.000 km）、目标早切换 0。回归：`eval.js` 7 项基线 PASS；`motion-verify`（pairOverlap 0、shipBaseOverlap 0、rollFlips 0、maxPitch 0.28）PASS；`game-verify`、`orders-verify`、`maneuver-verify`、`maneuver-physics-verify`、`heading-verify`、`laser-control-verify`、`laser-weapon-verify`、`emp-weapon-verify`、`scale-verify` 全部通过。
+
+## 2026-12-24 · v0.36.1（HUD 标签避让布局，提升舰队聚集时可读性）
+
+- 问题：多舰围绕旗舰交战时，舰船标签（名称 + 航速/船体）直接按固定偏移绘制，彼此大面积重叠成色块，无法辨认。
+- `js/render.js:drawHud`：拆分为「先画全部战略标记（菱形/圆点）→ 再统一做标签屏幕空间避让布局」。标签按优先级（旗舰 > 选中舰 > 主力舰 > 电子舰 > 护卫舰 > 补给艇）排序，依次尝试右侧/左侧、上/下与多层错位的候选矩形，避开全部标记与其他标签且不越出画布；被推离默认位置时画细引导线保持归属；空间不足时自动隐藏次要标签（标记仍保留）。输出 `renderer._hudLabelRects / _hudLabelStats` 供验证读取。
+- 新增 `tools/hud-labels-verify.js`：真实启动游戏推进到 1500 步舰队聚集态，校验标签矩形重叠 0、越界 0，截图 `shots/hud-labels.png`（密集 22 个标签中显示 21 个、隐藏 1 个，互不重叠）。
+- 回归：`ui-align-verify`、`motion-verify` 通过；标签避让不影响选中连线、舰船标记与战斗逻辑。
