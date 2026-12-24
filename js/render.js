@@ -582,7 +582,7 @@
     var sternZ = -(SHIP.hull.length * 0.5) * modelScale;
     var glow = new THREE.Sprite(glowMat);
     glow.position.set(0, 0, sternZ * 0.98);
-    glow.scale.set(targetLen * 0.2, targetLen * 0.2, 1);
+    glow.scale.set(targetLen * 0.12, targetLen * 0.12, 1);
     wrapper.add(glow);
     wrapper.userData.glow = glow;
     wrapper.userData.sternZ = sternZ;
@@ -638,12 +638,12 @@
         var tailOff = entry.sternZ || -cLen * 0.44;
         var tail = sp.clone().addScaledVector(ph, tailOff * 0.97);
         self.plumes.add(tail, ph,
-          cLen * (0.55 + 1.5 * ship.throttle), cLen * 0.085,
+          cLen * (0.22 + 0.9 * ship.throttle), cLen * 0.05,
           ship.throttle, ship.numId * 0.137 + 0.31,
           ship.side === 'red' ? 1 : 0, 16);
       }
       entry.glow.material.opacity = 0.35 + ship.throttle * 0.6;
-      entry.glow.scale.setScalar(Math.max(cLen * 0.22 * (0.7 + ship.throttle), minWorld * 1.7));
+      entry.glow.scale.setScalar(Math.max(cLen * 0.14 * (0.7 + ship.throttle), minWorld * 1.7));
       entry.glow.material.depthTest = false;
 
       // 热辐射随热量与推力变化：舰艉先热，过热时整舰发红

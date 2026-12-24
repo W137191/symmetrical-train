@@ -79,6 +79,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       var box = new THREE.Box3().setFromObject(b.group);
       out.variants[v] = { len:+dim.length.toFixed(2), actual:+(box.max.x-box.min.x).toFixed(2), minX:+dim.minX.toFixed(1), maxX:+dim.maxX.toFixed(1) };
     });
+    // 1.5) 载人战舰部件比例：宽深比、散热翼展、引擎/炮塔相对尺寸
+    out.proportions = {};
+    ['capital','lancer','bulwark','razor','ewar','transport'].forEach(function(v){
+      var f = ShipBuilder.FORMS[v]; if (!f) return;
+      var mw = 0; f.sections.forEach(function(sec){ mw = Math.max(mw, sec[2]); });
+      out.proportions[v] = {
+        maxHalfWidth: mw,
+        aspect: +(SHIP.hull.length / (2 * mw)).toFixed(2),
+        radSpanRatio: +(((f.rad ? f.rad.r1 * 2 : 0) / SHIP.hull.length).toFixed(3)),
+        engineRatio: +(((f.engine ? f.engine.torusR : 0) / mw).toFixed(3)),
+        turretRatio: +(((f.turret ? f.turret.barrelL : 0) / SHIP.hull.length).toFixed(3))
+      };
+    });
     // 2) 每个舰级：新建一艘模型，量实际整舰长度（wrapper 局部 +Z 方向 = 模型 +X 舰长）
     var clsVariant = { '长矛级':'lancer', '磐石级':'bulwark', '补给艇':'transport', '剃刀级':'razor', 'NPB-160':'ewar', '盾蜂':'shieldbee', '刺蜂':'stinger' };
     Object.keys(clsVariant).forEach(function(cls){
@@ -155,6 +168,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const wantRatio2 = bw.size / l.size, gotRatio2 = bw.actualLen / l.actualLen;
   ok(Math.abs(gotRatio2 - wantRatio2) <= 0.01, `磐石/长矛 实际长度比 ${gotRatio2.toFixed(3)} != size 比 ${wantRatio2.toFixed(3)}`);
   // 旗舰 = 2.5 × 磐石级
+  // 载人战舰比例逻辑：宽深比 4~9.5，散热翼展 ≤42% 舰长，引擎环 ≤0.85 半宽，主炮管 ≤11.5% 舰长
+  Object.keys(data.proportions || {}).forEach((v) => {
+    const q = data.proportions[v];
+    ok(q.aspect >= 4.0 && q.aspect <= 9.5, `${v} 宽深比 ${q.aspect} 超出载人战舰范围 4~9.5`);
+    ok(q.radSpanRatio <= 0.43, `${v} 散热翼展 ${q.radSpanRatio} 过大（>0.43 舰长）`);
+    ok(q.engineRatio <= 0.85, `${v} 引擎环/半宽 ${q.engineRatio} 过大（>0.85）`);
+    ok(q.turretRatio <= 0.115, `${v} 主炮管/舰长 ${q.turretRatio} 过大（>0.115）`);
+  });
+  const clsRatios = {
+    '磐石/长矛': [bw.size / l.size, 1.1, 1.4],
+    '剃刀/长矛': [rz.size / l.size, 0.55, 0.78],
+    'NPB/长矛': [data.classes['NPB-160'].size / l.size, 0.45, 0.65],
+    '补给/长矛': [data.classes['补给艇'].size / l.size, 0.7, 0.9],
+    '旗舰/长矛': [data.base.target / l.target, 2.5, 3.6]
+  };
+  Object.keys(clsRatios).forEach((k) => {
+    const [val, lo, hi] = clsRatios[k];
+    ok(val >= lo && val <= hi, `${k} 尺寸比 ${val.toFixed(3)} 超出合理范围 ${lo}~${hi}`);
+  });
   ok(Math.abs(data.base.mult - 2.5) <= 0.005, `旗舰倍数 ${data.base.mult} != 2.5`);
   ok(Math.abs(data.base.actualLen - data.base.target) <= data.base.target * 0.02, `旗舰实际长度 ${data.base.actualLen} 偏离目标 ${data.base.target}`);
   ok(Math.abs(data.base.rot0 - Math.PI) <= 0.05, `旗舰初始朝向 ${data.base.rot0} 偏离 PI 过大`);

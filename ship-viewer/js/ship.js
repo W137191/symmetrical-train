@@ -197,94 +197,95 @@
      sections 项 = [x, 半高 ry, 半宽 rz, 截面形状]
      形状：'oct' 倒角八边装甲 / 'diamond' 楔形菱面 / 'hex' 六边 / 'round' 圆润 */
   var FORMS = {
-    // 默认主力舰（展示页无 variant 时使用）：宽肩楔艏 + 四翼桁架
+    // 默认主力舰：宽肩楔艏 + 四片适度展宽的散热翼；长宽比约 5.7:1
     capital: {
       sections: [
-        [-245, 10, 13, 'oct'], [-222, 16, 21, 'oct'], [-188, 23, 29, 'oct'],
-        [-150, 27, 34, 'oct'], [-96, 29, 37, 'oct'], [-28, 28, 36, 'oct'],
-        [42, 27, 34, 'oct'], [108, 24, 30, 'oct'], [162, 20, 25, 'oct'],
-        [204, 13, 16, 'diamond'], [232, 6, 8, 'diamond'], [245, 1.2, 1.6, 'diamond']
+        [-245, 11, 15, 'oct'], [-222, 18, 25, 'oct'], [-188, 26, 34, 'oct'],
+        [-150, 31, 40, 'oct'], [-96, 33, 43, 'oct'], [-28, 32, 42, 'oct'],
+        [42, 31, 40, 'oct'], [108, 27, 35, 'oct'], [162, 22, 29, 'oct'],
+        [204, 14, 19, 'diamond'], [232, 7, 10, 'diamond'], [245, 1.4, 2, 'diamond']
       ],
       bands: [-150, -96, -28, 42, 108, 162], rustBand: [196, 210],
-      spine: [{ x: -110, l: 130, w: 13, h: 5 }, { x: 70, l: 90, w: 10, h: 4 }],
+      spine: [{ x: -110, l: 130, w: 15, h: 5 }, { x: 70, l: 90, w: 12, h: 4 }],
       tiles: 12, pipes: 4,
-      rad: { count: 4, x: -108, angles: [42, 138, 222, 318], r0: 34, r1: 126, chord0: 62, chord1: 32, fins: 9 },
-      engine: { mainR: 27, ringCount: 6, ringDist: 17, torusR: 31, plumeLen: 48, plumeRad: 23 },
-      turret: { x: 214, count: 2, barrelL: 52, bodyW: 14 },
+      rad: { count: 4, x: -108, angles: [42, 138, 222, 318], r0: 40, r1: 84, chord0: 50, chord1: 26, fins: 7 },
+      engine: { mainR: 28, ringCount: 6, ringDist: 19, torusR: 32, plumeLen: 42, plumeRad: 20 },
+      turret: { x: 214, count: 2, barrelL: 44, bodyW: 11 },
       ciws: [[124, 58], [124, -58], [-72, 58], [-72, -58]]
     },
-    // 长矛级：细长穿刺型，尖楔舰艏 + 后掠长散热翼 + 远程主炮
+    // 长矛级：细长穿刺型（宽深比约 6.6:1），尖楔舰艏 + 中距散热翼 + 单装远程主炮
     lancer: {
       sections: [
-        [-245, 9, 11, 'oct'], [-218, 14, 17, 'oct'], [-180, 19, 24, 'oct'],
-        [-130, 22, 28, 'oct'], [-60, 23, 29, 'oct'], [20, 22, 28, 'oct'],
-        [95, 20, 25, 'oct'], [158, 16, 20, 'oct'], [205, 10, 12, 'diamond'],
-        [236, 4, 5, 'diamond'], [245, 1, 1.2, 'diamond']
+        [-245, 10, 14, 'oct'], [-218, 16, 22, 'oct'], [-180, 22, 30, 'oct'],
+        [-130, 26, 35, 'oct'], [-60, 28, 37, 'oct'], [20, 27, 36, 'oct'],
+        [95, 24, 32, 'oct'], [158, 20, 26, 'oct'], [205, 13, 17, 'diamond'],
+        [236, 5, 7, 'diamond'], [245, 1.2, 1.8, 'diamond']
       ],
       bands: [-130, -60, 20, 95, 158], rustBand: [198, 212],
-      spine: [{ x: -90, l: 170, w: 9, h: 4 }, { x: 100, l: 80, w: 8, h: 3 }],
+      spine: [{ x: -90, l: 170, w: 11, h: 5 }, { x: 100, l: 80, w: 10, h: 4 }],
       tiles: 14, pipes: 4,
-      rad: { count: 4, x: -128, angles: [35, 145, 215, 325], r0: 27, r1: 138, chord0: 74, chord1: 24, fins: 11 },
-      engine: { mainR: 23, ringCount: 6, ringDist: 15, torusR: 27, plumeLen: 54, plumeRad: 20 },
-      turret: { x: 220, count: 1, barrelL: 66, bodyW: 13 },
+      rad: { count: 4, x: -128, angles: [35, 145, 215, 325], r0: 33, r1: 86, chord0: 52, chord1: 20, fins: 8 },
+      engine: { mainR: 25, ringCount: 6, ringDist: 16, torusR: 29, plumeLen: 42, plumeRad: 17 },
+      turret: { x: 220, count: 1, barrelL: 48, bodyW: 10 },
       ciws: [[135, 55], [135, -55], [-78, 55], [-78, -55]]
     },
-    // 磐石级：宽厚重甲，鼓包舱段 + 短宽散热阵列 + 双联重炮
+    // 磐石级：宽厚重甲（宽深比约 4.5:1），鼓包舱段 + 紧凑散热阵列 + 双联重炮
     bulwark: {
       sections: [
-        [-245, 14, 18, 'oct'], [-218, 21, 30, 'oct'], [-180, 29, 42, 'oct'],
-        [-135, 34, 49, 'oct'], [-70, 36, 52, 'oct'], [0, 35, 51, 'oct'],
-        [75, 33, 47, 'oct'], [138, 29, 40, 'oct'], [185, 22, 30, 'oct'],
-        [222, 12, 16, 'diamond'], [245, 2, 3, 'diamond']
+        [-245, 15, 20, 'oct'], [-218, 22, 32, 'oct'], [-180, 30, 44, 'oct'],
+        [-135, 35, 51, 'oct'], [-70, 37, 54, 'oct'], [0, 36, 53, 'oct'],
+        [75, 34, 49, 'oct'], [138, 30, 42, 'oct'], [185, 24, 33, 'oct'],
+        [222, 14, 19, 'diamond'], [245, 3, 4.5, 'diamond']
       ],
       bands: [-135, -70, 0, 75, 138], rustBand: [178, 192],
-      spine: [{ x: -95, l: 180, w: 20, h: 7 }, { x: 90, l: 110, w: 16, h: 5 }],
+      spine: [{ x: -95, l: 180, w: 22, h: 7 }, { x: 90, l: 110, w: 18, h: 5 }],
       tiles: 10, pipes: 6,
-      rad: { count: 4, x: -96, angles: [50, 130, 230, 310], r0: 48, r1: 128, chord0: 78, chord1: 44, fins: 8 },
-      engine: { mainR: 34, ringCount: 8, ringDist: 20, torusR: 39, plumeLen: 44, plumeRad: 29 },
-      turret: { x: 200, count: 2, barrelL: 46, bodyW: 20 },
+      rad: { count: 4, x: -96, angles: [50, 130, 230, 310], r0: 46, r1: 88, chord0: 54, chord1: 32, fins: 6 },
+      engine: { mainR: 33, ringCount: 8, ringDist: 20, torusR: 36, plumeLen: 40, plumeRad: 25 },
+      turret: { x: 200, count: 2, barrelL: 42, bodyW: 14 },
       ciws: [[145, 62], [145, -62], [20, 62], [20, -62], [-90, 62], [-90, -62]]
     },
-    // 剃刀级 / 护卫舰：扁平菱形舰体 + 前掠三角翼 + 双发
+    // 剃刀级 / 护卫舰：紧凑宽体菱形（宽深比约 7.4:1）+ 双发
     escort: {
       sections: [
-        [-245, 7, 9, 'hex'], [-215, 11, 16, 'hex'], [-165, 14, 22, 'hex'],
-        [-100, 16, 26, 'hex'], [-20, 16, 27, 'hex'], [65, 14, 24, 'hex'],
-        [135, 11, 19, 'diamond'], [195, 7, 11, 'diamond'], [245, 1, 1.4, 'diamond']
+        [-245, 8, 11, 'hex'], [-215, 13, 19, 'hex'], [-165, 18, 27, 'hex'],
+        [-100, 21, 32, 'hex'], [-20, 21, 33, 'hex'], [65, 18, 29, 'hex'],
+        [135, 14, 23, 'hex'], [195, 9, 14, 'diamond'], [245, 1.4, 2, 'diamond']
       ],
       bands: [-100, -20, 65], rustBand: [170, 182],
-      spine: [{ x: -40, l: 110, w: 8, h: 3 }],
+      spine: [{ x: -40, l: 110, w: 9, h: 3 }],
       tiles: 7, pipes: 2,
-      rad: { count: 2, x: -65, angles: [0, 180], r0: 25, r1: 96, chord0: 72, chord1: 18, fins: 7, swept: true },
-      engine: { mainR: 15, ringCount: 4, ringDist: 11, torusR: 18, plumeLen: 38, plumeRad: 14 },
-      turret: { x: 190, count: 1, barrelL: 34, bodyW: 9 },
+      rad: { count: 2, x: -65, angles: [0, 180], r0: 30, r1: 64, chord0: 46, chord1: 16, fins: 6, swept: true },
+      engine: { mainR: 18, ringCount: 4, ringDist: 12, torusR: 21, plumeLen: 32, plumeRad: 14 },
+      turret: { x: 190, count: 1, barrelL: 30, bodyW: 8 },
       ciws: [[90, 70], [90, -70]]
     },
+    // 剃刀级：扁平宽体护卫舰（宽深比约 7.7:1），前掠翼 + 双发
     razor: {
       sections: [
-        [-245, 6, 8, 'hex'], [-210, 10, 15, 'hex'], [-150, 13, 21, 'hex'],
-        [-75, 15, 25, 'hex'], [10, 14, 24, 'hex'], [90, 11, 19, 'diamond'],
-        [165, 7, 12, 'diamond'], [220, 3, 5, 'diamond'], [245, 0.8, 1, 'diamond']
+        [-245, 7, 10, 'hex'], [-210, 12, 18, 'hex'], [-150, 17, 26, 'hex'],
+        [-75, 20, 32, 'hex'], [10, 19, 31, 'hex'], [90, 14, 24, 'hex'],
+        [165, 9, 16, 'diamond'], [220, 4, 7, 'diamond'], [245, 1, 1.5, 'diamond']
       ],
       bands: [-75, 10, 90], rustBand: [150, 164],
-      spine: [{ x: -50, l: 120, w: 6, h: 3 }],
+      spine: [{ x: -50, l: 120, w: 8, h: 4 }],
       tiles: 8, pipes: 2,
-      rad: { count: 2, x: -48, angles: [0, 180], r0: 23, r1: 106, chord0: 82, chord1: 14, fins: 8, swept: true },
-      engine: { mainR: 14, ringCount: 4, ringDist: 10, torusR: 17, plumeLen: 40, plumeRad: 13 },
-      turret: { x: 198, count: 1, barrelL: 38, bodyW: 8 },
+      rad: { count: 2, x: -48, angles: [0, 180], r0: 28, r1: 62, chord0: 48, chord1: 14, fins: 6, swept: true },
+      engine: { mainR: 18, ringCount: 4, ringDist: 11, torusR: 21, plumeLen: 30, plumeRad: 13 },
+      turret: { x: 198, count: 1, barrelL: 32, bodyW: 8 },
       ciws: [[105, 65], [105, -65]]
     },
-    // NPB-160 电子战舰：细长杆体 + 大型相控阵平板与碟形天线
+    // NPB-160 电子战舰：细长但具备完整舱段（宽深比约 9.1:1），相控阵与碟形天线
     ewar: {
       sections: [
-        [-245, 6, 7, 'oct'], [-200, 9, 11, 'oct'], [-120, 11, 13, 'oct'],
-        [-20, 12, 14, 'oct'], [90, 10, 12, 'oct'], [180, 7, 9, 'oct'], [245, 1.2, 1.6, 'diamond']
+        [-245, 7, 10, 'oct'], [-200, 12, 17, 'oct'], [-120, 16, 23, 'oct'],
+        [-20, 18, 26, 'oct'], [90, 15, 21, 'oct'], [180, 10, 15, 'oct'], [245, 1.5, 2, 'diamond']
       ],
       bands: [-120, -20, 90], rustBand: [150, 162],
-      spine: [{ x: -30, l: 140, w: 7, h: 3 }],
+      spine: [{ x: -30, l: 140, w: 9, h: 4 }],
       tiles: 5, pipes: 2,
-      rad: { count: 2, x: -100, angles: [90, 270], r0: 12, r1: 54, chord0: 48, chord1: 32, fins: 5, array: true },
-      engine: { mainR: 12, ringCount: 2, ringDist: 10, torusR: 14, plumeLen: 26, plumeRad: 10 },
+      rad: { count: 2, x: -100, angles: [90, 270], r0: 22, r1: 42, chord0: 34, chord1: 22, fins: 4, array: true },
+      engine: { mainR: 17, ringCount: 3, ringDist: 12, torusR: 19, plumeLen: 24, plumeRad: 12 },
       turret: null,
       ciws: [[120, 0], [-40, 180]],
       dish: true
@@ -329,18 +330,18 @@
       turret: { x: 190, count: 1, barrelL: 14, bodyW: 5 },
       ciws: [], missiles: true
     },
-    // 补给艇：宽体多罐 + 外露输油桁架
+    // 补给艇：宽体多罐（宽深比约 6.3:1）+ 外露输油桁架
     transport: {
       sections: [
-        [-245, 10, 13, 'oct'], [-210, 16, 23, 'oct'], [-160, 20, 31, 'oct'],
-        [-90, 22, 36, 'oct'], [0, 22, 37, 'oct'], [90, 20, 33, 'oct'],
-        [160, 15, 24, 'oct'], [215, 8, 12, 'oct'], [245, 1.4, 2, 'oct']
+        [-245, 11, 15, 'oct'], [-210, 17, 25, 'oct'], [-160, 21, 33, 'oct'],
+        [-90, 23, 38, 'oct'], [0, 23, 39, 'oct'], [90, 21, 35, 'oct'],
+        [160, 16, 26, 'oct'], [215, 9, 13, 'oct'], [245, 1.5, 2.2, 'oct']
       ],
       bands: [-90, 0, 90], rustBand: [160, 172],
-      spine: [{ x: -40, l: 110, w: 14, h: 4 }],
+      spine: [{ x: -40, l: 110, w: 16, h: 4 }],
       tiles: 6, pipes: 4,
-      rad: { count: 2, x: -120, angles: [90, 270], r0: 22, r1: 64, chord0: 48, chord1: 28, fins: 5 },
-      engine: { mainR: 18, ringCount: 4, ringDist: 13, torusR: 22, plumeLen: 28, plumeRad: 16 },
+      rad: { count: 2, x: -120, angles: [90, 270], r0: 30, r1: 52, chord0: 38, chord1: 24, fins: 5 },
+      engine: { mainR: 20, ringCount: 4, ringDist: 13, torusR: 24, plumeLen: 26, plumeRad: 15 },
       turret: null,
       ciws: [[80, 0]], drums: true
     }

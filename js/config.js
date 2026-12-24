@@ -136,7 +136,9 @@
       'EMP-1': { lateralAccel: 1500, fuse: 1100, leadIter: 4, midcourse: true }   // 慢速但有一定制导，近炸空爆
     },
 
-    // 舰级：功率/口径/干湿质量/散热等为物理量，射程与伤害由公式派生
+    // 舰级：功率/口径/干湿质量/散热等为物理量，射程与伤害由公式派生。
+    // size 为载人舰体视觉尺度基准：长矛级 1.55（基准舰）→ 实体约 310 m、磐石级 1.95（390 m）、
+    // 剃刀级 1.02（205 m）、NPB-160 0.82（165 m）、补给艇 1.25（250 m）；只保留盾蜂/刺蜂为无人小艇。
     CLASSES: {
       '长矛级': {
         role: '主力舰', hull: 1600, shield: 450, dryT: 9242, propT: 13200,
@@ -150,7 +152,7 @@
       },
       '磐石级': {
         role: '主力舰', hull: 2400, shield: 900, dryT: 14472, propT: 54000,
-        pJetTW: 189, accel: 0.0245, dv: 635, sensor: 78000, stealth: 0.18, size: 1.85,
+        pJetTW: 189, accel: 0.0245, dv: 635, sensor: 78000, stealth: 0.18, size: 1.95,
         laser: { powerGW: 10, apertureM: 20, count: 2, threshold: 0.02, range: 26000 },
         pd: { powerGW: 2, apertureM: 8, count: 6, range: 3200 },
         radGW: 2700, radAreaKm2: 2.03, dropletT: 500, boilT: 0.55,
@@ -160,7 +162,7 @@
       },
       '剃刀级': {
         role: '护卫舰', hull: 420, shield: 120, dryT: 2100, propT: 3400,
-        pJetTW: 42, accel: 0.058, dv: 520, sensor: 56000, stealth: 0.45, size: 0.92,
+        pJetTW: 42, accel: 0.058, dv: 520, sensor: 56000, stealth: 0.45, size: 1.02,
         laser: { powerGW: 4, apertureM: 10, count: 1, threshold: 0.04, range: 12000 },
         pd: { powerGW: 1, apertureM: 5, count: 2, range: 1800 },
         radGW: 320, radAreaKm2: 0.28, dropletT: 70, boilT: 0.16,
@@ -186,7 +188,7 @@
       },
       '补给艇': {
         role: '后勤', hull: 600, shield: 150, dryT: 3600, propT: 2600,
-        pJetTW: 90, accel: 0.12, dv: 380, sensor: 44000, stealth: 0.10, size: 1.2,
+        pJetTW: 90, accel: 0.12, dv: 380, sensor: 44000, stealth: 0.10, size: 1.25,
         laser: { powerGW: 0, apertureM: 0, count: 0, threshold: 1, range: 0 },
         pd: { powerGW: 1, apertureM: 4, count: 1, range: 1200 },
         radGW: 120, radAreaKm2: 0.12, dropletT: 60, boilT: 0.12,
@@ -195,7 +197,7 @@
       },
       'NPB-160': {
         role: '电子辅助舰', hull: 180, shield: 60, dryT: 430, propT: 260,
-        pJetTW: 5, accel: 0.06, dv: 410, sensor: 80000, stealth: 0.25, size: 0.52,
+        pJetTW: 5, accel: 0.06, dv: 410, sensor: 80000, stealth: 0.25, size: 0.82,
         laser: { powerGW: 0, apertureM: 0, count: 0, threshold: 1, range: 0 },
         pd: { powerGW: 3, apertureM: 6, count: 2, range: 10000 },
         radGW: 40, radAreaKm2: 0.03, dropletT: 20, boilT: 0.04,

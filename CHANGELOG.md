@@ -779,3 +779,16 @@
 - `js/render.js:drawHud`：拆分为「先画全部战略标记（菱形/圆点）→ 再统一做标签屏幕空间避让布局」。标签按优先级（旗舰 > 选中舰 > 主力舰 > 电子舰 > 护卫舰 > 补给艇）排序，依次尝试右侧/左侧、上/下与多层错位的候选矩形，避开全部标记与其他标签且不越出画布；被推离默认位置时画细引导线保持归属；空间不足时自动隐藏次要标签（标记仍保留）。输出 `renderer._hudLabelRects / _hudLabelStats` 供验证读取。
 - 新增 `tools/hud-labels-verify.js`：真实启动游戏推进到 1500 步舰队聚集态，校验标签矩形重叠 0、越界 0，截图 `shots/hud-labels.png`（密集 22 个标签中显示 21 个、隐藏 1 个，互不重叠）。
 - 回归：`ui-align-verify`、`motion-verify` 通过；标签避让不影响选中连线、舰船标记与战斗逻辑。
+
+## 2026-12-25 · v0.37.0（按载人战舰逻辑重做舰体与部件比例）
+
+- 问题：此前主战舰船体截面过窄、散热翼与引擎环相对舰体偏大、尾焰光晕过大，整体更像无人高速鱼雷而非能容纳乘员舱与机械舱段的载人战舰；各舰级之间尺寸关系也不够合理。
+- `ship-viewer/js/ship.js`：重写 `FORMS` 中 10 个舰型的 `sections` 与部件尺寸（保留无人小艇 `drone/shieldbee/stinger` 原尺寸）：
+  - 船体加宽加高，宽深比（舰长 / 最大全宽）落到 4.5~9.5 的可信区间：旗舰 `capital 5.71`、`lancer 6.62`、`bulwark 4.54`、`razor 7.66`、`ewar 9.42`、`transport 6.28`；
+  - 散热翼跨度 `rad`(r0/r1/chord) 收缩到 ≤0.43 舰长（实测 0.171~0.359），引擎环/主喷口相对半宽 ≤0.85（实测 0.615~0.784），主炮管长 ≤0.115 舰长（实测 0.065~0.098）；
+  - `spine`、`turret`、`ciws` 等部件随船体放宽同步调整，避免「细杆插在窄壳上」的失真比例。
+- `ship-viewer/js/config.js`：默认主力舰 `SHIP.hull.radius` 24.6→32（中段最大半径，宽体载人舱段）。
+- `js/config.js`：`CLASSES.size` 调整并注明视觉尺度基准（长矛级 1.55 基准舰 → 310 m）：磐石级 1.85→1.95（390 m）、剃刀级 0.92→1.02（205 m）、补给艇 1.20→1.25（250 m）、NPB-160 0.52→0.82（165 m）；盾蜂/刺蜂仍为无人小艇（0.34/0.30）。
+- `js/render.js`：随舰体放大同步收敛尾焰与光晕视觉占比——`glow.scale` 由 `targetLen*0.2`→`0.12`，`plumes.add` 尺寸由 `cLen*(0.55+1.5*throttle), cLen*0.085`→`cLen*(0.22+0.9*throttle), cLen*0.05`，`entry.glow.scale` 基准 `cLen*0.22`→`0.14`，避免尾焰喧宾夺主。
+- `tools/scale-verify.js`：新增 `proportions` 输出（`maxHalfWidth / aspect / radSpanRatio / engineRatio / turretRatio`）与载人比例断言（宽深比 4~9.5、翼展 ≤0.43、引擎 ≤0.85、炮管 ≤0.115）及舰级尺寸比区间（磐石/长矛 1.1~1.4、剃刀/长矛 0.55~0.78、NPB/长矛 0.45~0.65、补给/长矛 0.7~0.9、旗舰/长矛 2.5~3.6）。
+- 验证：`scale-verify`「全部比例检查 PASS」；`model-verify` 重生成 `shots/model-fleet.png`（实尺：长矛级 10.8 / 磐石级 13.7 / 剃刀级 7.1 / NPB-160 5.7 / 盾蜂 2.4 / 刺蜂 2.1 / 补给艇 8.8）；`nozzles-verify`、`closeup`（世界长 10.85、屏高 1361 px）、`hud-labels-verify`、`motion-verify`、`steering-verify`、`eval`、`game-verify`（14 项）、`heading-verify`、`laser-control-verify`（14 项）全部通过。
