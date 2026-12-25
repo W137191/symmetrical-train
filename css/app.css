@@ -641,16 +641,38 @@ body.laser-mode #btn-laser { border-color: var(--a); background: #5fd8ff2e; colo
 #laser-panel {
   position: fixed; left: 50%; top: 104px; transform: translateX(-50%);
   width: 344px; max-width: calc(100vw - 24px); z-index: 12;
+  background: #060c14f2;
 }
-#laser-panel .panel-hd { display: flex; justify-content: space-between; align-items: center; font-size: 10px; letter-spacing: .18em; color: var(--dim); margin-bottom: 8px; }
-#laser-panel .panel-hd #laser-state { color: var(--a); border: 1px solid var(--line); padding: 1px 7px; letter-spacing: .08em; }
+body.laser-mode #game-toast { top: auto; bottom: 178px; }
+#laser-panel .panel-hd { display: flex; justify-content: space-between; align-items: center; font-size: 10px; letter-spacing: .16em; color: var(--dim); margin-bottom: 8px; }
+#laser-panel .lp-title { display: inline-flex; align-items: center; gap: 6px; color: #fff; }
+#laser-panel .lp-icon { width: 13px; height: 13px; color: var(--a); }
+#laser-panel .panel-hd #laser-state { color: var(--a); border: 1px solid var(--line); padding: 1px 7px; letter-spacing: .08em; font-size: 10px; }
 #laser-panel .panel-hd #laser-state.locked { color: #fff; border-color: #9fe8ffaa; background: #5fd8ff22; }
-#laser-panel .panel-hd #laser-state.overheat { color: var(--danger); border-color: #ff5b5b88; }
-.laser-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; letter-spacing: .06em; color: var(--dim); margin-top: 6px; }
+#laser-panel .panel-hd #laser-state.overheat { color: var(--danger); border-color: #ff5b5b88; background: #ff5b5b18; }
+.lp-target { padding: 7px 9px; border: 1px solid var(--line); background: #ffffff06; }
+.lp-target-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 10px; letter-spacing: .08em; color: var(--dim); }
+.lp-target-top b { color: var(--a); font-family: var(--mono); font-size: 10px; font-weight: 500; }
+.lp-target-name { margin-top: 4px; font-size: 12px; color: #fff; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-target-bar { position: relative; height: 4px; margin-top: 6px; background: #ffffff12; overflow: hidden; }
+.lp-target-bar i { display: block; height: 100%; width: 0%; background: var(--b); transition: width .08s linear; }
+.lp-target-bar em { position: absolute; left: 0; top: 0; height: 1.5px; width: 0%; background: var(--a); transition: width .08s linear; }
+.lp-target-sub { display: flex; justify-content: space-between; margin-top: 5px; font-size: 10px; color: var(--faint); font-family: var(--mono); }
+.laser-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; letter-spacing: .06em; color: var(--dim); margin-top: 8px; }
 .laser-row b { color: var(--fg); font-weight: 500; font-family: var(--mono); font-size: 11px; }
-.laser-meter { height: 5px; margin-top: 5px; background: #8fc8e61a; border: 1px solid #78bee62e; overflow: hidden; }
-.laser-meter i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #5fd8ff, #8fd6c9 50%, #ffb36b 80%, #ff5b5b); transition: width .06s linear; }
-.laser-foot { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 10px; letter-spacing: .04em; color: var(--faint); }
+#laser-panel.is-overheat .laser-row b { color: var(--danger); }
+.laser-meter { position: relative; height: 6px; margin-top: 5px; background: #8fc8e61a; border: 1px solid #78bee62e; }
+.laser-meter i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #5fd8ff, #8fd6c9 50%, #ffb36b 76%, #ff5b5b); transition: width .06s linear; }
+.laser-meter .lp-mark { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--fg); opacity: .7; }
+.lp-mark-unlock { left: 35%; }
+.lp-mark-warn { left: 76%; }
+.lp-heat-scale { position: relative; display: flex; justify-content: space-between; margin-top: 3px; font-size: 9px; color: var(--faint); font-family: var(--mono); }
+.lp-heat-scale .lp-unlock-txt { position: absolute; left: 35%; transform: translateX(-50%); color: var(--ok); }
+.lp-heat-scale .lp-warn-txt { position: absolute; left: 76%; transform: translateX(-50%); color: var(--b); }
+.lp-stats { display: flex; gap: 16px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+.lp-stats > div { flex: 1; display: flex; justify-content: space-between; align-items: baseline; font-size: 10px; color: var(--dim); }
+.lp-stats b { color: #fff; font-family: var(--mono); font-weight: 500; font-size: 11px; }
+.laser-foot { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 10px; line-height: 1.6; letter-spacing: .04em; color: var(--faint); }
 .laser-foot kbd, .laser-row kbd { display: inline-block; padding: 0 4px; border: 1px solid var(--line); background: #ffffff0a; color: var(--fg); font-family: var(--mono); font-size: 10px; }
 
 /* 时间条防挤压：窄屏隐藏倍速副标签并收紧间距，按钮文字保持单行 */

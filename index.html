@@ -24,11 +24,31 @@
 
   <!-- 旗舰主炮手控面板（按 L 切换） -->
   <aside id="laser-panel" class="panel hidden">
-    <div class="panel-hd"><span>光矛手控 · 旗舰主炮</span><span id="laser-state">扫描目标</span></div>
-    <div class="laser-row"><span>锁定</span><b id="laser-lock-val">—</b></div>
-    <div class="laser-row"><span>热量</span><b id="laser-heat-val">0%</b></div>
-    <div class="laser-meter"><i id="laser-heat-fill"></i></div>
-    <div class="laser-foot">鼠标瞄准敌舰 · 按住左键开火 · <kbd>L</kbd> 退出<br>光矛主炮独立于三座炮组 · 过热后冷却至 35% 可用</div>
+    <div class="panel-hd">
+      <span class="lp-title">
+        <svg class="lp-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1"/><path d="M8 0v3M8 13v3M0 8h3M13 8h3" stroke="currentColor" stroke-width="1" fill="none"/></svg>
+        光矛手控 · 旗舰主炮
+      </span>
+      <span id="laser-state" class="lp-state">扫描目标</span>
+    </div>
+    <div class="lp-target">
+      <div class="lp-target-top"><span>锁定目标</span><b id="laser-lock-val">—</b></div>
+      <div class="lp-target-name" id="laser-target-name">— 将准星对准敌舰 —</div>
+      <div class="lp-target-bar"><i id="laser-target-hull"></i><em id="laser-target-shield"></em></div>
+      <div class="lp-target-sub"><span id="laser-target-cls">—</span><span id="laser-target-dist">—</span></div>
+    </div>
+    <div class="laser-row"><span>主炮热量</span><b id="laser-heat-val">0%</b></div>
+    <div class="laser-meter">
+      <i id="laser-heat-fill"></i>
+      <u class="lp-mark lp-mark-unlock"></u>
+      <u class="lp-mark lp-mark-warn"></u>
+    </div>
+    <div class="lp-heat-scale"><span>0</span><span class="lp-unlock-txt">35 解锁</span><span class="lp-warn-txt">76 警戒</span><span>100</span></div>
+    <div class="lp-stats">
+      <div><span>累计伤害</span><b id="laser-dmg-val">0</b></div>
+      <div><span>照射命中</span><b id="laser-acc-val">—</b></div>
+    </div>
+    <div class="laser-foot">鼠标瞄准敌舰 · 按住左键照射 · <kbd>L</kbd> / <kbd>Esc</kbd> 退出<br>光矛主炮独立于三座炮组 · 过热后冷却至 35% 可用</div>
   </aside>
   <div id="labels" aria-hidden="true"></div>
 

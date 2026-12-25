@@ -810,3 +810,14 @@
 - `js/sim.js`：结算判定改为 `time >= MAX_DURATION`；`tools/laser-weapon-verify.js` 过热用例显式对准靶舰以授权推进（旧用例依赖被拒态仍点火的旧行为）。
 - 新增 `tools/maneuver-stability-verify.js` 量化验收：期望航向 >90° 跳变 0（旧 286）、最大单步 25.93°（旧 180°）、拒绝后仍点火 0/428（旧 1267/2075）、状态切换 183（旧 1200）、40 秒内 A↔B 乒乓 0、单步转向 1.5°、速度反向 0、舰间穿插 0、同种子可复现。
 - 全量回归：`maneuver-stability / steering / maneuver / maneuver-physics / flight-deviation / orders / motion / game / heading / laser-control / laser-weapon / emp-weapon / engagement-range / hud-labels / ui-align / eval` 全部通过。
+
+## 2026-12-25 · v0.38.1（光矛激光武器 UI 改进）
+
+- 手控面板 `#laser-panel` 重构（`index.html` + `css/app.css`）：
+  - 标题加入内联 SVG 准星图标与状态芯片（扫描 / 锁定中 / 照射中 / 过热冷却），过热态独立配色；
+  - 新增目标信息区：锁定目标名称、舰级、与旗舰距离、船体/护盾双层状态条；
+  - 热量表改为带 35% 解锁、76% 警戒刻度与标注的分段尺；新增累计伤害、照射命中率两列战绩；
+  - 面板背景提高不透明度（0.95）避免背后 HUD 舰船标签透字，手控时提示 toast 移至底部避开面板，窄屏保持不遮挡顶栏与技能栏。
+- `js/laser-control.js`：统一刷新目标名称/血量/护盾/距离、热量数值与进度条、累计伤害与命中率；准星增加热量弧（按 35/76/100 阈值变色），目标框下增加船体/护盾迷你条，过热时准星与目标框统一转红。
+- `js/ui.js`：舰船详情「主激光」行补充口径（m）、千分位射程、照射中标识与过热剩余冷却秒数。
+- 新增 `tools/laser-ui-verify.js` 10 项 UI 验收（内联图标、目标信息、血盾条、热量刻度、数值同步、战绩、不透明度、不遮挡、过热态、零报错）全部 PASS；`laser-control-verify`、`ui-align-verify`、`game-verify`、`hud-labels-verify`、`motion-verify` 回归通过。

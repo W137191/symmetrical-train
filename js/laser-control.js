@@ -109,6 +109,13 @@
     el.lockVal = $('laser-lock-val');
     el.heatVal = $('laser-heat-val');
     el.heatFill = $('laser-heat-fill');
+    el.targetName = $('laser-target-name');
+    el.targetHull = $('laser-target-hull');
+    el.targetShield = $('laser-target-shield');
+    el.targetCls = $('laser-target-cls');
+    el.targetDist = $('laser-target-dist');
+    el.dmgVal = $('laser-dmg-val');
+    el.accVal = $('laser-acc-val');
     el.btn = $('btn-laser');
     resize();
     global.addEventListener('resize', resize);
@@ -153,21 +160,33 @@
     });
   }
 
-  function updatePanel(now, target) {
+  function updatePanel(now, target, sim) {
     if (!el.state || !active) return;
-    if (now - panelAt < 70 && now - panelAt >= 0) {
-      // 进度条每帧仍更新
-      el.heatFill.style.width = clamp(heat, 0, 100).toFixed(1) + '%';
-      return;
-    }
-    panelAt = now;
     el.heatFill.style.width = clamp(heat, 0, 100).toFixed(1) + '%';
+    panel.classList.toggle('is-overheat', overheated);
+    if (now - panelAt < 70 && now - panelAt >= 0) return;
+    panelAt = now;
     el.heatVal.textContent = Math.round(heat) + '%';
     if (target) {
       el.lockVal.textContent = (lock >= 1 ? '已锁定 · ' : '锁定中 ') + Math.round(lock * 100) + '%';
+      if (el.targetName) el.targetName.textContent = target.name || target.cls || '—';
+      if (el.targetHull) el.targetHull.style.width = clamp((target.hull / Math.max(1, target.maxHull)) * 100, 0, 100).toFixed(1) + '%';
+      if (el.targetShield) el.targetShield.style.width = clamp((target.shield / Math.max(1, target.maxShield)) * 100, 0, 100).toFixed(1) + '%';
+      if (el.targetCls) el.targetCls.textContent = target.cls || '—';
+      if (el.targetDist) {
+        var dd = sim && sim.base ? Math.hypot(target.pos.x - sim.base.pos.x, target.pos.y - sim.base.pos.y, target.pos.z - sim.base.pos.z) : 0;
+        el.targetDist.textContent = Math.round(dd).toLocaleString('en-US') + ' km';
+      }
     } else {
       el.lockVal.textContent = '—';
+      if (el.targetName) el.targetName.textContent = '— 将准星对准敌舰 —';
+      if (el.targetHull) el.targetHull.style.width = '0%';
+      if (el.targetShield) el.targetShield.style.width = '0%';
+      if (el.targetCls) el.targetCls.textContent = '—';
+      if (el.targetDist) el.targetDist.textContent = '—';
     }
+    if (el.dmgVal) el.dmgVal.textContent = Math.round(damageDealt).toLocaleString('en-US');
+    if (el.accVal) el.accVal.textContent = shotTime > 0.1 ? Math.round((hitTime / shotTime) * 100) + '%' : '—';
     var label = '扫描目标', cls = '';
     if (overheated) { label = '过热冷却'; cls = 'overheat'; }
     else if (!target) { label = '扫描目标'; }
@@ -295,7 +314,7 @@
 
     // 4) 更新反馈元素
     updateFx(dt);
-    updatePanel(now, target);
+    updatePanel(now, target, sim);
 
     // 5) 绘制 2D 叠加层
     draw(demo, target, now);
@@ -321,7 +340,7 @@
 
     var locked = target && lock >= 1;
     var acq = target && lock < 1;
-    var col = locked ? '#ffffff' : acq ? '#ffb36b' : '#5fd8ff';
+    var col = overheated ? '#ff5b5b' : locked ? '#ffffff' : acq ? '#ffb36b' : '#5fd8ff';
 
     // 目标四角框 + 锁定进度
     if (target) {
@@ -356,6 +375,24 @@
         ctx.beginPath(); ctx.arc(tp.x, tp.y, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * lock); ctx.stroke();
         ctx.restore();
 
+        // 目标船体 / 护盾迷你条
+        var bw = R * 2, by = tp.y + R + 9;
+        var hullR = clamp(target.hull / Math.max(1, target.maxHull), 0, 1);
+        var shieldR = clamp(target.shield / Math.max(1, target.maxShield), 0, 1);
+        ctx.save();
+        ctx.fillStyle = 'rgba(4,10,18,0.72)';
+        ctx.fillRect(tp.x - bw / 2, by, bw, 4);
+        ctx.strokeStyle = 'rgba(140,200,230,0.35)';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(tp.x - bw / 2, by, bw, 4);
+        ctx.fillStyle = '#ff9a4d';
+        ctx.fillRect(tp.x - bw / 2, by + 1, bw * hullR, 2);
+        if (shieldR > 0) {
+          ctx.fillStyle = '#5fd8ff';
+          ctx.fillRect(tp.x - bw / 2, by, bw * shieldR, 1);
+        }
+        ctx.restore();
+
         // 标签
         var tag = locked ? '已锁定 · 按住左键照射' : '锁定中 ' + Math.round(lock * 100) + '%';
         if (overheated) tag = '主炮过热冷却中';
@@ -385,6 +422,11 @@
     ctx.stroke();
     ctx.fillStyle = col;
     ctx.beginPath(); ctx.arc(0, 0, 1.8, 0, Math.PI * 2); ctx.fill();
+    if (heat > 0.5) {
+      ctx.strokeStyle = overheated ? '#ff5b5b' : (heat > 76 ? '#ff9a4d' : '#5fd8ff');
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(heat / 100, 0, 1)); ctx.stroke();
+    }
     if (firing) {
       ctx.strokeStyle = 'rgba(223,246,255,0.8)';
       ctx.lineWidth = 1;

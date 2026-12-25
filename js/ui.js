@@ -436,8 +436,12 @@
       kv('主激光', (function (ls) {
         if (!ls || !ls.count) return '无';
         var mark = s.laserSpecKey ? s.laserName + ' · ' : '';
-        var state = s.weaponDisabled ? '哑火' : (s.laserOverheated ? '过热冷却' : '存活 ' + s.laserAlive + '/' + ls.count);
-        return mark + ls.count + ' × ' + ls.powerGW + ' GW · ' + ls.range + ' km · ' + state;
+        var aperture = ls.apertureM ? ' · ' + ls.apertureM + ' m' : '';
+        var state;
+        if (s.weaponDisabled) state = '哑火';
+        else if (s.laserOverheated) state = '过热冷却 ' + Math.max(0, (s.laserLockUntil || 0) - sim.time).toFixed(1) + ' s';
+        else state = (s.beam ? '照射中 · ' : '') + '存活 ' + s.laserAlive + '/' + ls.count;
+        return mark + ls.count + ' × ' + ls.powerGW + ' GW' + aperture + ' · ' + (ls.range || 0).toLocaleString('en-US') + ' km · ' + state;
       })(s.laser || c.laser), s.weaponDisabled ? '#ff5b5b' : (s.laserOverheated ? '#ff9a4d' : null)) +
       kv('近防炮', c.pd.count ? (c.pd.count + ' × ' + c.pd.powerGW + ' GW · ' + c.pdRange + ' km · ' + (s.weaponDisabled ? '哑火' : '在役')) : '无', s.weaponDisabled && c.pd.count ? '#ff5b5b' : null) +
       kv('实弹储备', esc(stock)) +
