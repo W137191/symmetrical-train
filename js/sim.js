@@ -1050,7 +1050,7 @@
     if (!this.base.alive) this.finish('劫掠者获胜：旗舰失守');
     else if (!redAlive) this.finish('联盟获胜：劫掠编队全灭');
     else if (!blueAlive) this.finish('劫掠者获胜：守备舰队全灭');
-    else if (this.time > CONFIG.MAX_DURATION) {
+    else if (this.time >= CONFIG.MAX_DURATION) {
       var d = this.director;
       var redCap = this.ships.filter(function (s) { return s.alive && s.side === 'red' && (s.cls === '长矛级' || s.cls === '剃刀级'); }).length;
       var blueCap = this.ships.filter(function (s) { return s.alive && s.side === 'blue' && (s.cls === '磐石级' || s.cls === '剃刀级'); }).length;

@@ -46,6 +46,7 @@
   function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
   function clone(v) { return { x: v.x, y: v.y, z: v.z }; }
   function len(v) { return Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+  function valid(v) { return !!v && isFinite(v.x) && isFinite(v.y) && isFinite(v.z) && len(v) > 1e-6; }
   function norm(v) { var m = len(v) || 1; return { x: v.x / m, y: v.y / m, z: v.z / m }; }
   function mul(v, s) { return { x: v.x * s, y: v.y * s, z: v.z * s }; }
   function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -200,19 +201,23 @@
     var h = dt / n;                           // 固定子步（实时秒）
     if (h <= 0) return;
 
-    // 1) 行为层输入的期望航向 / 期望速度（唯一输入口）
-    var raw = ship.desired && len(ship.desired) > 1e-6 ? norm(ship.desired) : clone(fl.desiredHeading);
+    // 1) 机动控制台的权威指令（无控制台时回退到 ship.desired，兼容合成单元测试）
+    var cmd = ship.maneuver && ship.maneuver.cmd;
+    var raw = cmd && valid(cmd.desired) ? norm(cmd.desired)
+      : (ship.desired && len(ship.desired) > 1e-6 ? norm(ship.desired) : clone(fl.desiredHeading));
     raw = clampPitch(raw, F.pitchLimitY);
-    var reqSpeed = ship.desiredSpeed;
+    var reqSpeed = cmd && cmd.desiredSpeed != null ? cmd.desiredSpeed : ship.desiredSpeed;
     if (!(reqSpeed >= 0) || !isFinite(reqSpeed)) reqSpeed = fl.speed;
     var targetSpeed = clamp(reqSpeed, lim.minSpeed, lim.maxSpeed);
+    var thrustAllowed = !cmd || cmd.thrustAllowed !== false;
+    var turnScale = cmd && cmd.turnRateScale != null ? clamp(cmd.turnRateScale, 0, 1) : 1;
 
     var startHeading = clone(ship.heading);
     var startYaw = yawDeg(startHeading);
     var startSpeed = fl.speed;
     var accel = lim.maxAccel, decel = lim.maxDecel;
     if (ship.fuel != null && ship.fuel <= 0) { accel = 0; decel = 0; }
-    var maxTurnRate = F.maxTurnRateDeg * Math.PI / 180;       // rad/实时秒
+    var maxTurnRate = F.maxTurnRateDeg * Math.PI / 180 * turnScale; // rad/实时秒
     var maxTurnPerSub = maxTurnRate * h;
     var turnBudget = F.maxTurnPerFrameDeg * Math.PI / 180;    // 单次 update 总转角硬上限
     var totalTurn = 0;
@@ -238,12 +243,12 @@
       var tgt = targetSpeed;
       if (angDeg > F.slowAngleDeg) tgt = Math.max(lim.minSpeed, Math.min(tgt, lim.maxSpeed * F.slowSpeedFactor));
 
-      // 5) 限速积分（加/减速度上限）
-      var ds = clamp(tgt - fl.speed, -decel * h, accel * h);
+      // 5) 限速积分（加/减速度上限）；机动控制台禁止推力时惯性滑行、油门为 0
+      var ds = thrustAllowed ? clamp(tgt - fl.speed, -decel * h, accel * h) : 0;
       if (ship.fuel != null && ship.fuel <= 0 && ds > 0) ds = 0;
       fl.speed = clamp(fl.speed + ds, lim.minSpeed, lim.maxSpeed);
       lastDs = ds;
-      if (accel > 1e-9) throttleAcc += clamp(Math.abs(ds) / (accel * h), 0, 1) / n;
+      if (thrustAllowed && accel > 1e-9) throttleAcc += clamp(Math.abs(ds) / (accel * h), 0, 1) / n;
 
       // 6) 限角速度转向：单步 ≤ maxTurnRate*h，且总转角 ≤ 单帧硬上限
       var remainBudget = Math.max(0, turnBudget - totalTurn);
@@ -279,12 +284,13 @@
     ship.angularVelocity = ship.flight.omegaVec;
     ship.speed = fl.speed;
     ship.vel = mul(ship.heading, fl.speed);
-    ship.throttle = clamp(throttleAcc, 0, 1);
+    ship.throttle = thrustAllowed ? clamp(throttleAcc, 0, 1) : 0;
     ship.thrustDir = lastDs < -1e-9 ? mul(ship.heading, -1) : clone(ship.heading);
     if (ship.maneuver) {
-      ship.maneuver.thrustSign = lastDs < -1e-9 ? -1 : 1;
-      if (lastDs > 1e-9) ship.maneuver.nozzleGroup = 'aft';
-      else if (lastDs < -1e-9) ship.maneuver.nozzleGroup = 'fore';
+      // 有推力时按实际 Δv 符号回写喷嘴组；无推力时保持控制台给出的组但不点火
+      if (lastDs > 1e-9) { ship.maneuver.thrustSign = 1; ship.maneuver.nozzleGroup = 'aft'; }
+      else if (lastDs < -1e-9) { ship.maneuver.thrustSign = -1; ship.maneuver.nozzleGroup = 'fore'; }
+      else if (!thrustAllowed) ship.maneuver.nozzleGroup = null;
     }
 
     // 10) 防御性校验：相邻两帧速度方向不得反向（点积必须 ≥ 0）

@@ -792,3 +792,21 @@
 - `js/render.js`：随舰体放大同步收敛尾焰与光晕视觉占比——`glow.scale` 由 `targetLen*0.2`→`0.12`，`plumes.add` 尺寸由 `cLen*(0.55+1.5*throttle), cLen*0.085`→`cLen*(0.22+0.9*throttle), cLen*0.05`，`entry.glow.scale` 基准 `cLen*0.22`→`0.14`，避免尾焰喧宾夺主。
 - `tools/scale-verify.js`：新增 `proportions` 输出（`maxHalfWidth / aspect / radSpanRatio / engineRatio / turretRatio`）与载人比例断言（宽深比 4~9.5、翼展 ≤0.43、引擎 ≤0.85、炮管 ≤0.115）及舰级尺寸比区间（磐石/长矛 1.1~1.4、剃刀/长矛 0.55~0.78、NPB/长矛 0.45~0.65、补给/长矛 0.7~0.9、旗舰/长矛 2.5~3.6）。
 - 验证：`scale-verify`「全部比例检查 PASS」；`model-verify` 重生成 `shots/model-fleet.png`（实尺：长矛级 10.8 / 磐石级 13.7 / 剃刀级 7.1 / NPB-160 5.7 / 盾蜂 2.4 / 刺蜂 2.1 / 补给艇 8.8）；`nozzles-verify`、`closeup`（世界长 10.85、屏高 1361 px）、`hud-labels-verify`、`motion-verify`、`steering-verify`、`eval`、`game-verify`（14 项）、`heading-verify`、`laser-control-verify`（14 项）全部通过。
+
+## 2026-12-25 · v0.38.0（重做机动逻辑：确定性指令仲裁，消除状态抖动与拒绝后仍点火）
+
+- 诊断（4000 步真实推演基线）：期望航向单步 >90° 跳变 286 次（最大 180°）、状态切换 1200 次、机动校验拒绝 2075 次其中 1267 次（61%）拒绝后仍在点火、标称停推态仍以 16~32 km/s 绕目标打转、舰间穿插采样 38 次。
+- 根因：机动状态机（`Maneuver.request`）只做校验记录，AI 与飞控各自写 `desired / throttle`；拒绝后 AI 重算需求、飞控又覆盖油门，导致校验形同虚设；无热滞回与状态驻留导致「散热↔交战」每 5 步翻转；`stop` 仅把期望速度置 0 但舰船有最低速度、航向仍指向目标点，必然冲过目标再 180° 掉头；瞬时距离排斥在对向会遇时触发急转。
+- `js/maneuver.js` 重写为权威机动控制台（保留 `validate/plan/request/safeStateFor` 兼容接口）：
+  - 新增 `Maneuver.step(ship, sim, intent)` 单入口仲裁与 `PARAMS`；产出 `ship.maneuver.cmd = { desired, desiredSpeed, thrustAllowed, turnRateScale, group, thrustSign, state, code }`，由飞控唯一消费；
+  - 指令朝向低通（τ=18 推演秒）+ 每推演秒 ≤1.5° 限幅；玩家指令切换时立即重置以保证响应；
+  - 热滞回（84 进 / 62 出 / 最短驻留 45 推演秒）、状态最短驻留 45 秒 + 240 秒乒乓窗口、冻结态（散热/失超/失能）保持航向惯性滑行；
+  - 安全拒绝一律 `thrustAllowed=false`、油门 0、仅做 0.6 倍限速姿态调整且**不翻转当前状态**；推进需求也由控制台统一给出，不再由 AI 与飞控互相覆盖。
+- `js/flight-control.js`：读取 `ship.maneuver.cmd`（无控制台时回退 `ship.desired` 兼容合成测试），遵守 `turnRateScale` 与 `thrustAllowed`；禁止推力时油门 0、惯性滑行，保留全部 dt 子步、限角速度、防反向、位置零硬推约束。
+- `js/ai.js`：
+  - `navTo` 改为只提交意图，不再直接写 `ship.desired / throttle`；新增 `stationKeep()` 切向驻留轨道（外圈径向接近、圈内固定切向绕行 + 半径比例修正），取代「stop=0 后冲过掉头」；
+  - `separationVelocity` 改为 90 推演秒最近会遇点（CPA）预测 + 对向会遇固定左舷绕行 + 5 秒低通 + 安全区内最小角度径向投影（控制屏障），既不硬推位置也不瞬翻航向；
+  - `orbitWaypoint` 连续积分 `orbitPhase`、交战占位半径 90 秒低通、巡航减速带 12000/17000 km 滞回；散热按 84/62 滞回提交冻结态。
+- `js/sim.js`：结算判定改为 `time >= MAX_DURATION`；`tools/laser-weapon-verify.js` 过热用例显式对准靶舰以授权推进（旧用例依赖被拒态仍点火的旧行为）。
+- 新增 `tools/maneuver-stability-verify.js` 量化验收：期望航向 >90° 跳变 0（旧 286）、最大单步 25.93°（旧 180°）、拒绝后仍点火 0/428（旧 1267/2075）、状态切换 183（旧 1200）、40 秒内 A↔B 乒乓 0、单步转向 1.5°、速度反向 0、舰间穿插 0、同种子可复现。
+- 全量回归：`maneuver-stability / steering / maneuver / maneuver-physics / flight-deviation / orders / motion / game / heading / laser-control / laser-weapon / emp-weapon / engagement-range / hud-labels / ui-align / eval` 全部通过。

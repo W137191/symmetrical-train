@@ -1,18 +1,50 @@
-/* 战舰机动控制层：以环绕式喷嘴为朝向 / 推力的核心执行部件。
- * 任何机动状态切换前都经过 validate()：校验当前朝向、目标朝向、喷嘴组可用性与
- * 状态迁移约束；不匹配或违规时阻止切换，保持安全状态，并返回明确拒绝原因。
- * 对外接口：Maneuver.RULES / Maneuver.validate(ship, sim, nextState, desired) /
- *          Maneuver.request(ship, sim, nextState, desired) /
- *          Maneuver.safeStateFor(ship) */
+/* 战舰机动控制台（v0.38：确定性指令仲裁）
+ *
+ * 设计原则：
+ *   1. 不使用任何随机数决定航向 / 状态；一切输出由几何、规则与有限状态确定。
+ *   2. 单入口仲裁：AI 每帧只提交「意图」(state, desired, desiredSpeed, opts)，
+ *      由 Maneuver.step() 统一做热滞回、驻留防抖、迁移校验与指令合成；
+ *      产出的 ship.maneuver.cmd 是 FlightControl 唯一消费的权威指令。
+ *   3. 拒绝即停推：状态迁移被拒时保持当前安全态、只做受限姿态调整，
+ *      且 thrustAllowed=false，杜绝「校验拒绝但飞控仍点火」的失控。
+ *   4. 指令朝向低通 + 每推演秒最大角变化限幅，消除期望方向 180° 瞬时翻转。
+ *
+ * 对外接口：
+ *   Maneuver.PARAMS / RULES / TRANSITION_BLOCKS
+ *   Maneuver.validate(ship, sim, nextState, desired)   （纯校验，兼容既有验收）
+ *   Maneuver.plan(ship, dvDir)                         （顺推/反推喷嘴规划）
+ *   Maneuver.request(ship, sim, nextState, desired, pl)（直接请求，兼容既有验收）
+ *   Maneuver.step(ship, sim, intent)                   （运行时唯一仲裁入口）
+ *   Maneuver.safeStateFor(ship)
+ */
 (function (global) {
   'use strict';
+
+  var PARAMS = {
+    coolEnterHeat: 84,          // 进入散热 / 冷漂阈值
+    coolExitHeat: 62,           // 退出散热阈值（与进入阈值形成滞回）
+    coolMinDwellSim: 45,        // 散热态最短驻留（推演秒）
+    stateMinDwellSim: 45,       // 一般状态最短驻留（推演秒），抑制 A↔B 抖动
+    pingPongWindowSim: 240,     // 近期来回切换判定窗口（推演秒）
+    commandTauSim: 18,          // 指令朝向低通时间常数（推演秒）
+    commandMaxStepDeg: 1.5,     // 指令朝向每推演秒最大变化（=90°/实时秒）
+    rejectTurnScale: 0.6,       // 姿态调整（拒绝态）转向速率系数
+    degradedTurnScale: 0.55     // 喷嘴降级时的转向速率系数
+  };
+
+  // 散热 / 失超 / 失能态：保持当前航向惯性滑行，不转向也不点火
+  var FROZEN_STATES = {
+    '散热': true, '工质耗尽 · 冷漂': true, '喷嘴失能 · 冷漂': true, '失超': true
+  };
 
   function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
   function len(a) { return Math.sqrt(dot(a, a)); }
   function norm(a) { var m = len(a) || 1; return { x: a.x / m, y: a.y / m, z: a.z / m }; }
+  function clone(a) { return { x: a.x, y: a.y, z: a.z }; }
   function valid(a) {
     return !!a && isFinite(a.x) && isFinite(a.y) && isFinite(a.z) && len(a) > 1e-6;
   }
+  function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
 
   /* 每个状态所需的喷嘴组与朝向约束：
      group   = fore(前对背/腹 +X 反推) / aft(后对背/腹 -X 助推) / lateral(中对左右舷 ±Z) / null(滑行)
@@ -76,7 +108,6 @@
   function safeStateFor(ship) {
     if (!ship || ship.nozzleHp <= 0) return '喷嘴失能 · 冷漂';
     if (ship.heat >= 100) return '失超';
-    // 推进类状态被拒时退到明确的「姿态调整」安全态，避免显示「推进」却 throttle=0 的语义混乱
     if (ship.state && isCoastState(ship.state)) return ship.state;
     return '姿态调整';
   }
@@ -100,7 +131,6 @@
       return reject('NOZZLES_OFFLINE', '喷嘴组失能（nozzleHp=0），无法执行姿态或推力机动');
     }
     if (auth < 0.5 && rule.group) {
-      // 喷嘴受损时仍允许最低限度的姿态调整，但禁止高要求机动
       if (nextState !== '姿态调整') {
         return reject('NOZZLES_DEGRADED', '喷嘴执行权限仅 ' + Math.round(auth * 100) + '%，禁止进入 ' + nextState + '，保持姿态调整');
       }
@@ -149,12 +179,10 @@
     }
 
     // 7. 反推 / 顺推喷嘴组按实际 Δv 方向选择，不再因状态名称而硬拦。
-    //    AI 的「减速占位」是按距离命名的，近距离微调时 Δv 仍可能顺向；
-    //    此时由 aft 助推组执行即可，只有「舰艏与目标朝向不一致」才拒绝切换。
     var advisory = null;
     if (ship.speed > 2) {
       var vv = norm(ship.vel);
-      var velDot = dot(vv, dd); // <0 反推制动，>0 顺向加速
+      var velDot = dot(vv, dd);
       if (rule.axial === 'retro' && velDot > -0.15) {
         advisory = '顺向微调（vel·Δv=' + velDot.toFixed(2) + '），改由 aft 助推组执行';
         info.group = 'aft';
@@ -168,16 +196,10 @@
   }
 
   /* 由期望 Δv 方向规划「舰艏该朝哪」与「哪组喷嘴推力」：
-     - 制动（Δv 与速度反向）：舰艏保持顺航向（velocity 方向），fore 反推组沿 -heading 施力，
-       不要求 180° 掉头，杜绝「倒着飞」。
-     - 推进（Δv 与速度同向或静止）：舰艏朝 Δv 方向，aft 助推组沿 +heading 施力。 */
+     制动（Δv 与速度反向）保持顺航向 + fore 反推；推进朝 Δv + aft 助推。 */
   function plan(ship, dvDir) {
     var dd = valid(dvDir) ? norm(dvDir) : norm(ship.heading);
     var speed = ship.speed != null ? ship.speed : len(ship.vel || { x: 0, y: 0, z: 0 });
-    // 制动判据门槛从 2 km/s 降到 0.1 km/s：旧阈值让「接近停船」时在 2 km/s 处
-    // 从「舰艏顺航向 + fore 反推」突然切到「舰艏掉头 180° + aft 推进」，
-    // 每次抵达占位点/靠泊减速到 2 km/s 都会原地掉头，形成持续打转与航向翻转。
-    // 只要还有 >0.1 km/s 的航速，一律保持顺航向用反推组制动；更低速已进入停推死区。
     var vv = speed > 0.1 && valid(ship.vel) ? norm(ship.vel) : null;
     var velDot = vv ? dot(vv, dd) : 1;
     if (vv && velDot < -0.15) {
@@ -186,9 +208,8 @@
     return { attitude: dd, thrustSign: 1, group: 'aft', mode: 'forward', velDot: velDot };
   }
 
-  /* 校验并执行状态切换。拒绝时保持 ship.state（安全状态）、停推，仅让喷嘴继续转向目标朝向，
-     并记录拒绝原因到 ship.maneuver.lastReject，供遥测 / 验证脚本读取。
-     pl 为 plan() 返回的推力规划；缺省时按 +heading 推进。 */
+  /* 直接请求接口（兼容既有单元测试与手动状态设置）。
+     注意运行时请走 step()——它在拒绝时不会把状态翻到「姿态调整」造成抖动。 */
   function request(ship, sim, nextState, desired, pl) {
     var res = validate(ship, sim, nextState, desired);
     ship.maneuver = ship.maneuver || { state: ship.state, nozzleGroup: null, align: 1, slewing: false, lastReject: null };
@@ -203,7 +224,6 @@
       ship.maneuver.slewing = false;
       ship.maneuver.lastReject = null;
     } else {
-      // 保持安全状态：不清空已有安全态，停推避免 "朝向不对还点火"
       ship.state = safeStateFor(ship);
       ship.maneuver.state = ship.state;
       ship.maneuver.slewing = true;
@@ -216,12 +236,216 @@
     return res;
   }
 
+  // ---------- 以下为 v0.38 权威机动仲裁 ----------
+
+  function ensureM(ship) {
+    if (!ship.maneuver) {
+      ship.maneuver = { state: ship.state || '待命', nozzleGroup: null, align: 1, slewing: false, lastReject: null };
+    }
+    var m = ship.maneuver;
+    if (m.stateSince == null) m.stateSince = 0;
+    if (m.exitAt == null) m.exitAt = {};
+    if (!m.cmd) {
+      m.cmd = {
+        desired: clone(ship.heading || { x: 1, y: 0, z: 0 }),
+        desiredSpeed: ship.speed || 0,
+        thrustAllowed: false, turnRateScale: 1,
+        group: null, thrustSign: 1, state: m.state, code: 'INIT'
+      };
+    }
+    return m;
+  }
+
+  function angleBetween(a, b) { return Math.acos(clamp(dot(norm(a), norm(b)), -1, 1)); }
+  function rotateToward(a, b, maxAngle) {
+    var ang = angleBetween(a, b);
+    if (ang < 1e-9 || maxAngle <= 0) return clone(norm(a));
+    var step = Math.min(ang, maxAngle);
+    var c = norm(a), d = norm(b);
+    var cr = {
+      x: c.y * d.z - c.z * d.y,
+      y: c.z * d.x - c.x * d.z,
+      z: c.x * d.y - c.y * d.x
+    };
+    var cl = len(cr);
+    var axis = cl > 1e-7 ? { x: cr.x / cl, y: cr.y / cl, z: cr.z / cl } : { x: 0, y: 1, z: 0 };
+    var co = Math.cos(step), si = Math.sin(step);
+    var k = dot(axis, c) * (1 - co);
+    return norm({
+      x: c.x * co + (axis.y * c.z - axis.z * c.y) * si + axis.x * k,
+      y: c.y * co + (axis.z * c.x - axis.x * c.z) * si + axis.y * k,
+      z: c.z * co + (axis.x * c.y - axis.y * c.x) * si + axis.z * k
+    });
+  }
+
+  /* 指令朝向低通：指数平滑 + 每推演秒角变化硬限幅。
+     玩家指令切换（order 变化）时立即重置，保证操作响应不迟钝。 */
+  function smoothDesired(ship, m, raw, sim, reset) {
+    var target = norm(raw);
+    var prev = valid(m.cmdDesired) ? norm(m.cmdDesired) : norm(ship.heading || target);
+    if (reset) { m.cmdDesired = target; m.cmdAt = sim ? sim.time : 0; return target; }
+    var now = sim ? sim.time : 0;
+    var dt = clamp(now - (m.cmdAt || 0), 0, 10);
+    m.cmdAt = now;
+    var alpha = 1 - Math.exp(-dt / PARAMS.commandTauSim);
+    var blended = rotateToward(prev, target, angleBetween(prev, target) * alpha);
+    var maxStep = PARAMS.commandMaxStepDeg * Math.PI / 180 * Math.max(dt, 1e-3);
+    var out = rotateToward(prev, blended, maxStep);
+    m.cmdDesired = out;
+    return out;
+  }
+
+  function commitState(ship, m, nextState, now) {
+    if (ship.state !== nextState) {
+      m.exitAt[ship.state] = now;
+      m.stateSince = now;
+      ship.state = nextState;
+      m.state = nextState;
+    }
+  }
+
+  function rejectState(ship, m, res, nextState, now) {
+    m.slewing = true;
+    m.lastReject = {
+      code: res.code, reason: res.reason,
+      from: ship.state, to: nextState, time: now
+    };
+  }
+
+  /* 运行时唯一仲裁入口。intent = {
+       state, desired, desiredSpeed, thrustAllowed(可选), turnRateScale(可选),
+       holdRadius(可选), freeze(可选)
+     } */
+  function step(ship, sim, intent) {
+    var m = ensureM(ship);
+    var now = sim ? sim.time : 0;
+    var F = global.FlightControl ? global.FlightControl.cfg() : null;
+    var lim = global.FlightControl ? global.FlightControl.limitsFor(ship) : { minSpeed: 0, maxSpeed: 100 };
+    var auth = ship.attitudeAuthority != null ? ship.attitudeAuthority : 1;
+    var orderChanged = ship.order !== m.lastOrder;
+    if (orderChanged) {
+      m.lastOrder = ship.order;
+      m.cmdDesired = null;
+      m.exitAt = {};
+      m.stateSince = now;
+    }
+
+    // 1. 外部安全态同步（sim 的失超、喷嘴失能直接写 ship.state）
+    var forced = null;
+    if (ship.nozzleHp <= 0 || auth <= 0.01) forced = '喷嘴失能 · 冷漂';
+    else if (ship.heat >= 100) forced = '失超';
+    if (forced && ship.state !== forced) commitState(ship, m, forced, now);
+
+    // 2. 意图与热滞回：进入散热后必须降到 coolExitHeat 且满足最短驻留才允许退出
+    var nextState = (intent && intent.state) || ship.state;
+    var coolState = ship.coolant <= 0.01 ? '工质耗尽 · 冷漂' : '散热';
+    var inCool = m.state === coolState || m.state === '失超' || m.state === '喷嘴失能 · 冷漂';
+    if (now > 0 && ship.heat >= PARAMS.coolEnterHeat && nextState !== coolState &&
+        ship.state !== '脱离战场' && ship.state !== '受令撤退' && !forced) {
+      nextState = coolState;
+    } else if (inCool && (ship.heat > PARAMS.coolExitHeat ||
+               now - m.stateSince < PARAMS.coolMinDwellSim)) {
+      // 退出散热必须同时满足「温度降到 exit 阈值」与「最短驻留」，避免刚降温就复燃抖动
+      nextState = m.state;
+    }
+
+    var raw = (intent && valid(intent.desired)) ? norm(intent.desired) : norm(ship.heading || { x: 1, y: 0, z: 0 });
+    var cmdDesired = smoothDesired(ship, m, raw, sim, orderChanged);
+
+    // 3. 冻结态：散热 / 失超 / 失能只按当前航向惯性滑行，不点火、不转向
+    var freeze = !!(intent && intent.freeze) || !!FROZEN_STATES[nextState] || !!FROZEN_STATES[ship.state];
+    if (freeze) {
+      cmdDesired = norm(ship.heading || { x: 1, y: 0, z: 0 });
+      m.cmdDesired = cmdDesired;
+    }
+
+    // 4. 状态迁移校验
+    var res = validate(ship, sim, nextState, cmdDesired);
+    var committed = false;
+    if (!res.ok) {
+      rejectState(ship, m, res, nextState, now);
+    } else if (nextState !== ship.state) {
+      // 防抖：若正在短时间内与刚离开的状态来回切换，保持当前态，待驻留期结束后再切
+      var justLeft = m.exitAt[nextState];
+      var pingPong = justLeft != null && (now - justLeft) < PARAMS.pingPongWindowSim &&
+                     (now - m.stateSince) < PARAMS.stateMinDwellSim;
+      if (pingPong) {
+        // 防抖延迟不是安全拒绝：保留当前状态的推力权限，仅记录延迟原因
+        m.deferred = {
+          code: 'STATE_DWELL', reason: '状态 ' + nextState + ' 处于防抖驻留期，保持 ' + ship.state,
+          from: ship.state, to: nextState, time: now
+        };
+      } else {
+        commitState(ship, m, nextState, now);
+        m.slewing = false;
+        m.lastReject = null;
+        committed = true;
+      }
+    } else {
+      m.slewing = false;
+      m.lastReject = null;
+    }
+
+    // 5. 指令合成：拒绝 / 滑行 / 冻结 / 失能 一律停推；转向速率按喷嘴权限受限
+    var rule = RULES[ship.state] || RULES['姿态调整'];
+    var noThrust = !res.ok || freeze || !rule.group || !!(intent && intent.thrustAllowed === false) ||
+                   ship.fuel <= 0 || ship.nozzleHp <= 0 || ship.heat >= 88;
+    var thrustSign = 1, group = res.ok ? (res.group || rule.group) : null;
+    if (!noThrust) {
+      // 实际推力方向按「期望速度 − 当前速度」与航向的关系决定，保持顺航向反推、不倒飞
+      var v = valid(ship.vel) ? norm(ship.vel) : norm(ship.heading);
+      var dv = {
+        x: cmdDesired.x * (ship.desiredSpeed || lim.minSpeed) - (ship.vel ? ship.vel.x : 0),
+        y: cmdDesired.y * (ship.desiredSpeed || lim.minSpeed) - (ship.vel ? ship.vel.y : 0),
+        z: cmdDesired.z * (ship.desiredSpeed || lim.minSpeed) - (ship.vel ? ship.vel.z : 0)
+      };
+      var pl = plan(ship, dv);
+      thrustSign = pl.thrustSign;
+      group = pl.group;
+    }
+    var turnScale = !res.ok ? PARAMS.rejectTurnScale
+      : (auth < 0.5 ? PARAMS.degradedTurnScale : 1);
+    if (freeze) turnScale = 0;
+    if (intent && intent.turnRateScale != null) turnScale = Math.min(turnScale, intent.turnRateScale);
+
+    var wantSpeed = noThrust
+      ? (ship.speed != null ? ship.speed : lim.minSpeed)
+      : clamp(intent && intent.desiredSpeed != null ? intent.desiredSpeed : lim.minSpeed, lim.minSpeed, lim.maxSpeed);
+
+    var cmd = {
+      desired: cmdDesired,
+      desiredSpeed: wantSpeed,
+      thrustAllowed: !noThrust,
+      turnRateScale: clamp(turnScale, 0, 1),
+      group: noThrust ? null : group,
+      thrustSign: thrustSign,
+      state: ship.state,
+      code: res.ok ? 'OK' : res.code,
+      committed: committed
+    };
+    m.cmd = cmd;
+    m.align = +clamp(dot(norm(ship.heading || { x: 1, y: 0, z: 0 }), cmdDesired), -1, 1).toFixed(4);
+    m.nozzleGroup = cmd.group;
+    m.thrustSign = thrustSign;
+    ship.desired = cmdDesired;
+    ship.desiredSpeed = wantSpeed;
+    // 热负荷用的推进需求也由控制台统一给出（禁止推力时严格为 0），
+    // 不再由 AI 与飞控各写一次互相覆盖；飞控随后回写同口径的实际油门。
+    var sp = ship.speed != null ? ship.speed : (valid(ship.vel) ? len(ship.vel) : 0);
+    ship.throttle = noThrust ? 0
+      : clamp(Math.abs(wantSpeed - sp) / Math.max(1e-3, lim.maxAccel || 1), 0, 1);
+    return { ok: res.ok, code: cmd.code, reason: res.reason, cmd: cmd, safeState: res.safeState };
+  }
+
   global.Maneuver = {
+    PARAMS: PARAMS,
     RULES: RULES,
     TRANSITION_BLOCKS: TRANSITION_BLOCKS,
     validate: validate,
     plan: plan,
     request: request,
+    step: step,
+    smoothDesired: smoothDesired,
     safeStateFor: safeStateFor
   };
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);

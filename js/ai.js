@@ -26,43 +26,141 @@
   // 多舰防重叠：按「两舰半长之和 × 余量」对邻近舰累加排斥速度，直接参与速度反馈，
   // 而不是只微调远处航路点（那样对实际 Δv 几乎没影响）。靠泊 / 补给跳过舰间排斥，
   // 但旗舰舰体始终是硬障碍——任何舰船都不允许穿过或贴在旗舰上。
+  // 确定性引导状态：低通后的避让向量、连续绕行相位、平滑占位半径
+  function guidanceOf(ship) {
+    if (!ship.guidance) ship.guidance = {};
+    return ship.guidance;
+  }
+  function orderChangedOf(ship, g) {
+    if (g.order !== ship.order) { g.order = ship.order; return true; }
+    return false;
+  }
+  function lowpass3(prev, raw, alpha) {
+    if (!prev) return raw;
+    return {
+      x: prev.x + (raw.x - prev.x) * alpha,
+      y: prev.y + (raw.y - prev.y) * alpha,
+      z: prev.z + (raw.z - prev.z) * alpha
+    };
+  }
+
+  /* 预测式避让：按最近会遇点（CPA）提前侧向绕行，而不是贴身才沿径向猛弹开。
+     旧实现只用瞬时距离做平方根增益，两舰一接近就产生接近 180° 的期望方向翻转；
+     现在叠加「未来 30 推演秒最近距离」+ 低通滤波，转向连续、可预测，同时保持零穿插。 */
   function separationVelocity(ship, sim, c, state, cap) {
     var docking = state === '靠泊泵注' || state === '待补给';
     var margin = CONFIG.VISUAL.separationMargin || 1.35;
     var lenA = CONFIG.visualLengthKm(ship.cls);
+    var Tlook = 90; // 推演秒：对向接近需提前预判，否则转向半径来不及避让
     var sx = 0, sy = 0, sz = 0;
+    var g = guidanceOf(ship);
+    g.urgent = [];
+
     sim.ships.forEach(function (o) {
       if (!o.alive || o === ship) return;
-      // 靠泊时也保留视觉最小间距（半长和×1.05），仍有 9000 km 输油距离可用，
-      // 不再跳过舰间分离——跳过会让补给艇直接穿过受油舰。
       var safe = (lenA + CONFIG.visualLengthKm(o.cls)) * 0.5 * (docking ? 1.25 : Math.max(margin, 1.55));
-      var d = dist(ship.pos, o.pos);
-      if (d >= safe || d < 1e-3) return;
-      var dir = away(ship.pos, o.pos);
-      var w = (safe - d) / safe;
-      // 进入安全区立即产生显著排斥（w^0.65），避免到贴身时才开始转向
-      var mag = cap * (docking ? 2.4 : 1.7) * Math.pow(w, 0.5);
+      var rx = ship.pos.x - o.pos.x, ry = ship.pos.y - o.pos.y, rz = ship.pos.z - o.pos.z;
+      var vx = (ship.vel ? ship.vel.x : 0) - (o.vel ? o.vel.x : 0);
+      var vy = (ship.vel ? ship.vel.y : 0) - (o.vel ? o.vel.y : 0);
+      var vz = (ship.vel ? ship.vel.z : 0) - (o.vel ? o.vel.z : 0);
+      var vv = vx * vx + vy * vy + vz * vz;
+      var t = vv > 1e-6
+        ? Math.max(0, Math.min(Tlook, -(rx * vx + ry * vy + rz * vz) / vv))
+        : 0;
+      var fx = rx + vx * t, fy = ry + vy * t, fz = rz + vz * t;
+      var df = Math.sqrt(fx * fx + fy * fy + fz * fz);
+      var d0 = Math.sqrt(rx * rx + ry * ry + rz * rz);
+      var w = df < safe ? (safe - df) / safe * 1.25 : 0;
+      if (d0 < safe) {
+        w = Math.max(w, (safe - d0) / safe * 2.0);
+        g.urgent.push({ dir: d0 > 1e-3 ? { x: rx / d0, y: ry / d0, z: rz / d0 } : { x: 0, y: 1, z: 0 },
+                        w: (safe - d0) / safe, safe: safe });
+      }
+      if (w <= 0) return;
+      // 会遇点近于阈值时，绕行方向取当前相对位置的垂向旁路（确定性侧选，不随机）
+      var dir;
+      if (df > 1e-3) dir = { x: fx / df, y: fy / df, z: fz / df };
+      else if (d0 > 1e-3) dir = { x: rx / d0, y: ry / d0, z: rz / d0 };
+      else dir = { x: 0, y: (shipSeed(ship) % 2 ? 1 : -1), z: 0 };
+      var mag = cap * (docking ? 1.1 : 1.05) * Math.pow(w, 0.5);
       sx += dir.x * mag; sy += dir.y * mag; sz += dir.z * mag;
+      // 对向会遇：沿相对速度的固定侧向（左舷）绕行，双方自然分到相反侧，
+      // 不靠径向急转，避免「迎面→180° 翻向」的突变
+      var closing = -(rx * vx + ry * vy + rz * vz);
+      if (closing > 0 && df < safe * 1.5) {
+        var rvH = Math.sqrt(vx * vx + vz * vz) || 1;
+        var lw = (safe * 1.5 - df) / (safe * 1.5) * Math.min(1, closing / Math.max(1, cap * 2));
+        sx += (-vz / rvH) * cap * 0.9 * lw;
+        sz += (vx / rvH) * cap * 0.9 * lw;
+      }
     });
-    // 旗舰避让：旗舰是沿 X 轴的大型胶囊体（整舰约 18.5 场景单位），
-    // 用侧向半径 + 本舰半长换算禁入区，方向取胶囊表面法向（不是简单远离中心），
-    // 舰船会从旗舰侧上/侧下/侧方绕行而不会横穿舰体。
+
+    // 旗舰胶囊体预测避让：把相对速度投影到胶囊法向，提前绕开舰体
     if (sim.base && sim.base.alive) {
       var near = CONFIG.flagshipNearest(ship.pos, sim.base.pos);
       var bSafe = near.radius + lenA * 0.5 * 1.25;
-      if (near.dist < bSafe) {
-        var bw = (bSafe - near.dist) / bSafe;
-        var bmag = cap * (0.35 + 1.1 * bw * bw);
+      var nvx = ship.vel ? ship.vel.x : 0, nvy = ship.vel ? ship.vel.y : 0, nvz = ship.vel ? ship.vel.z : 0;
+      var nvv = nvx * nvx + nvy * nvy + nvz * nvz;
+      var bt = nvv > 1e-6
+        ? Math.max(0, Math.min(Tlook, -(near.x * nvx + near.y * nvy + near.z * nvz) / nvv))
+        : 0;
+      var px = near.x + nvx * bt, py = near.y + nvy * bt, pz = near.z + nvz * bt;
+      var bd = Math.sqrt(px * px + py * py + pz * pz);
+      var bw = bd < bSafe ? (bSafe - bd) / bSafe : 0;
+      if (near.dist < bSafe) bw = Math.max(bw, (bSafe - near.dist) / bSafe * 1.4);
+      if (bw > 0) {
+        var bmag = cap * (0.3 + 0.9 * bw * bw);
         var bx, by, bz;
-        if (near.dist > 1e-3) { bx = near.x / near.dist; by = near.y / near.dist; bz = near.z / near.dist; }
-        else { bx = 0; by = 1; bz = 0; }   // 恰好落在线段上时沿 +Y 弹出
+        if (bd > 1e-3) { bx = px / bd; by = py / bd; bz = pz / bd; }
+        else if (near.dist > 1e-3) { bx = near.x / near.dist; by = near.y / near.dist; bz = near.z / near.dist; }
+        else { bx = 0; by = 1; bz = 0; }
         sx += bx * bmag; sy += by * bmag; sz += bz * bmag;
       }
     }
-    var m = Math.sqrt(sx * sx + sy * sy + sz * sz);
-    var lim = cap * (docking ? 2.4 : 2.0);
-    if (m > lim) { sx *= lim / m; sy *= lim / m; sz *= lim / m; }
-    return { x: sx, y: sy, z: sz };
+
+    // 低通滤波（5 推演秒）：即使几何关系突变，避让向量也不会单帧翻面
+    var alpha = 1 - Math.exp(-1 / 5);
+    g.sep = lowpass3(g.sep, { x: sx, y: sy, z: sz }, alpha);
+    var m = Math.sqrt(g.sep.x * g.sep.x + g.sep.y * g.sep.y + g.sep.z * g.sep.z);
+    var lim = cap * (docking ? 1.8 : 1.5);
+    if (m > lim) {
+      var k = lim / m;
+      g.sep.x *= k; g.sep.y *= k; g.sep.z *= k;
+    }
+    return g.sep;
+  }
+
+  /* 定点占位：舰船有最低巡航速度，不可能在真空里真正悬停。
+     旧实现把「stop」写成 vWant=0、航向仍指向目标点，结果必然冲过目标 → 180° 掉头 → 再冲过，
+     形成无规律打转。改为确定性切向驻留轨道：外圈径向接近，进入 holdRadius 后沿固定切向
+     绕行，并用比例项修正半径误差；半径过近/过远都只做小幅修正，不会翻转期望方向。 */
+  function stationKeep(ship, point, opts, cap, T) {
+    var lim = FlightControl.limitsFor(ship);
+    var holdR = opts.holdRadius || 2600;
+    var dx = point.x - ship.pos.x, dz = point.z - ship.pos.z;
+    var r = Math.sqrt(dx * dx + dz * dz);
+    var sign = (shipSeed(ship) % 2) ? 1 : -1;
+    var rx = r > 1e-3 ? dx / r : 1, rz = r > 1e-3 ? dz / r : 0;
+    var tx = -rz * sign, tz = rx * sign;
+    var err = r - holdR;
+    var vRad = Math.max(-cap * 0.45, Math.min(cap * 0.45, err * 0.003));
+    var vTan = Math.max(lim.minSpeed, Math.min(cap * 0.6, Math.sqrt(Math.max(0, 2 * lim.maxAccel * Math.abs(err)))));
+    // 外部未到占位带时以径向接近为主；进入后切向分量主导，保证轨迹平滑闭合
+    var blend = Math.max(0, Math.min(1, err / Math.max(1000, holdR)));
+    var vx = tx * vTan + rx * (vRad * (1 - blend) + vWantOf(ship, r, cap, T, opts) * blend);
+    var vz = tz * vTan + rz * (vRad * (1 - blend) + vWantOf(ship, r, cap, T, opts) * blend);
+    var vy = (point.y - ship.pos.y) * 0.002;
+    var mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    return {
+      desired: norm({ x: vx, y: vy, z: vz }),
+      speed: Math.max(lim.minSpeed, Math.min(cap, mag)),
+      r: r
+    };
+  }
+  function vWantOf(ship, r, cap, T, opts) {
+    var a = CONFIG.CLASSES[ship.cls].accel;
+    var vBrake = Math.sqrt(Math.max(0, 2 * a * Math.max(0, r - (opts.holdRadius || 2600)) * 0.75));
+    return Math.min(2 * r / Math.max(1, T), cap, vBrake);
   }
 
   function navTo(ship, sim, point, opts, state) {
@@ -72,47 +170,53 @@
     var d = { x: point.x - ship.pos.x, y: point.y - ship.pos.y, z: point.z - ship.pos.z };
     var r = Math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
     var dir = r > 1 ? { x: d.x / r, y: d.y / r, z: d.z / r } : ship.heading;
-
-    // 期望巡航速度：2r/T，受速度上限与制动距离 vBrake=√(2ar·0.75) 约束
     var T = Math.sqrt(Math.max(r, 1) / Math.max(1e-6, a)) * 2.4;
     T = Math.max(NAV.arriveMin, Math.min(NAV.arriveMax, T));
     var cap = opts.speedCap;
     var vBrake = Math.sqrt(Math.max(0, 2 * a * r * 0.75));
-    var vWant = Math.min(2 * r / T, cap, vBrake);
-    if (opts.stop) vWant = 0;
+    var vWant = opts.stop ? 0 : Math.min(2 * r / T, cap, vBrake);
 
-    // 行为合成：追击/绕行方向 + 分离/旗舰避让 + 目标速度前馈，合成为唯一期望速度
+    // 靠泊 / 定点占位 / 一般导航分别合成唯一期望速度，再统一交给机动控制台仲裁
     var sep = separationVelocity(ship, sim, c, state, cap);
     var bv = opts.baseVel;
     var bx = bv && isFinite(bv.x) ? bv.x : 0, by = bv && isFinite(bv.y) ? bv.y : 0, bz = bv && isFinite(bv.z) ? bv.z : 0;
-    var vx = dir.x * vWant + sep.x + bx, vy = dir.y * vWant + sep.y + by, vz = dir.z * vWant + sep.z + bz;
-    var mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
-
+    var vx, vy, vz, mag;
+    if (opts.stop) {
+      var keep = stationKeep(ship, point, opts, cap, T);
+      vx = keep.desired.x * keep.speed + (bv ? bx : 0) + sep.x;
+      vy = keep.desired.y * keep.speed + (bv ? by : 0) + sep.y;
+      vz = keep.desired.z * keep.speed + (bv ? bz : 0) + sep.z;
+    } else {
+      vx = dir.x * vWant + sep.x + bx;
+      vy = dir.y * vWant + sep.y + by;
+      vz = dir.z * vWant + sep.z + bz;
+    }
+    // 最小角度投影：已进入安全区时只补足向外的径向分量，既不硬推位置也不瞬翻航向
+    var urgent = guidanceOf(ship).urgent || [];
+    for (var ui = 0; ui < urgent.length; ui++) {
+      var u = urgent[ui], ud = u.dir;
+      var radial = vx * ud.x + vy * ud.y + vz * ud.z;
+      var need = -radial + cap * 0.45 * u.w;
+      if (need > 0) { vx += ud.x * need; vy += ud.y * need; vz += ud.z * need; }
+    }
+    mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
     var desired = mag > 0.05
       ? { x: vx / mag, y: vy / mag, z: vz / mag }
       : { x: ship.heading.x, y: ship.heading.y, z: ship.heading.z };
     var maxPitch = (state === '靠泊泵注' || state === '待补给') ? 0.55 : 0.28;
     desired = clampPitch(desired, maxPitch, ship.heading);
 
-    // 这里只做状态校验/记录，绝不写 heading / velocity / pos：
-    // 所有限角速度转向、指数平滑、限速积分统一由 FlightControl.update 完成。
-    if (state && global.Maneuver) {
-      Maneuver.request(ship, sim, state, desired);
-    } else if (state) {
-      ship.state = state;
-    }
-    // navTo 只提交期望航向与期望速度，供唯一飞控入口消费
-    ship.desired = desired;
-    ship.desiredSpeed = mag;
-    ship.flightCmd = { state: state || ship.state, desired: desired, speed: mag, vWant: vWant, r: r };
-    // 本帧推进需求提示（仅供已有的热负荷/隐身相位计算使用；实际油门由 FlightControl 回写）
-    var dvx = vx - ship.vel.x, dvy = vy - ship.vel.y, dvz = vz - ship.vel.z;
-    var dvLen = Math.sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
-    var budget = Math.max(0, (ship.fuel / c.propT) * c.dv * NAV.maxBurn);
-    var tBurn = budget > 0.01 ? Math.min(T, budget / Math.max(1e-6, dvLen)) : 0;
-    var demand = dvLen < 0.35 ? 0 : (tBurn > 0 ? clamp01(dvLen / (a * tBurn)) : 0.05);
-    ship.throttle = demand;
-    return { dv: dvLen, vWant: vWant, r: r, desired: desired, throttle: demand };
+    // 唯一权威入口：控制台决定状态迁移、停推与指令低通；飞控只负责积分
+    var res = global.Maneuver ? Maneuver.step(ship, sim, {
+      state: state, desired: desired, desiredSpeed: Math.max(FlightControl.limitsFor(ship).minSpeed, mag),
+      thrustAllowed: opts.thrustAllowed
+    }) : null;
+    if (!global.Maneuver && state) ship.state = state;
+    ship.flightCmd = {
+      state: state || ship.state, desired: desired, speed: mag,
+      vWant: vWant, r: r, code: res ? res.code : 'OK'
+    };
+    return { dv: mag, vWant: vWant, r: r, desired: desired, throttle: ship.throttle };
   }
   function clamp01(x) { return Math.max(0, Math.min(1, x)); }
   function relSpeed(a, b) {
@@ -174,7 +278,13 @@
   function orbitWaypoint(ship, tp, radius, sim, omega) {
     var seed = shipSeed(ship);
     var dirSign = seed % 2 ? 1 : -1;
-    var ang = dirSign * (sim.time * omega + seed * 0.6180339887);
+    var g = guidanceOf(ship);
+    var dt = sim ? Math.max(0, sim.time - (g.orbitAt || 0)) : 0;
+    g.orbitAt = sim ? sim.time : 0;
+    // 连续积分绕行相位：相位/半径/角速度变化时航路点不会瞬移
+    if (g.orbitPhase == null) g.orbitPhase = seed * 0.6180339887;
+    g.orbitPhase += omega * dt;
+    var ang = dirSign * g.orbitPhase;
     var dy = ship.pos.y - tp.y;
     var rH = Math.sqrt(Math.max(radius * radius * 0.35, radius * radius - dy * dy));
     var wobble = Math.sin(ang * 0.5 + seed * 1.37) * radius * 0.01;
@@ -338,7 +448,7 @@
         var trigN = 8200 + relN * relN / (2 * Math.max(0.005, c.accel)) * 0.8;
         if (!ship.dockBrake && (best < 8200 || (ship.state === '靠泊泵注' && best < trigN))) ship.dockBrake = true;
         if (ship.dockBrake && best > 9600 && relN < 1.5) ship.dockBrake = false;
-        navTo(ship, sim, needy.pos, { speedCap: cap * 0.95, stop: !!ship.dockBrake, baseVel: needy.vel }, '靠泊泵注');
+        navTo(ship, sim, needy.pos, { speedCap: cap * 0.95, stop: !!ship.dockBrake, holdRadius: 7000, baseVel: needy.vel }, '靠泊泵注');
         return;
       }
       ship.partnerId = null;
@@ -363,23 +473,22 @@
         var trigT = 8000 + relT * relT / (2 * Math.max(0.005, c.accel)) * 0.8;
         if (!ship.tankerBrake && (bd < 8000 || (ship.state === '待补给' && bd < trigT))) ship.tankerBrake = true;
         if (ship.tankerBrake && bd > 9600 && relT < 1.5) ship.tankerBrake = false;
-        navTo(ship, sim, tanker.pos, { speedCap: cap * 0.85, stop: !!ship.tankerBrake, baseVel: tanker.vel }, '待补给');
+        navTo(ship, sim, tanker.pos, { speedCap: cap * 0.85, stop: !!ship.tankerBrake, holdRadius: 7000, baseVel: tanker.vel }, '待补给');
         return;
       }
     }
 
     // 2. 过热 / 工质耗尽：停推滑行散热，保持当前航向，不点燃也不原地转向。
-    //    旧实现走 navTo 会继续按速度反馈点火（甚至满推）并在期望速度附近来回翻转，
-    //    舰艏以最大角速度长时间打转、舰体乱窜；这里严格按规则进入无推力滑行态。
-    if (ship.heat > 84 && order !== 'WITHDRAW') {
+    //    进入阈值 84、退出阈值 62 且最短驻留 45 推演秒，由 Maneuver.step 统一仲裁；
+    //    杜绝「散热 ↔ 交战」每几步来回翻转与拒绝后仍点火。
+    var inCool = ship.state === '散热' || ship.state === '工质耗尽 · 冷漂';
+    if ((ship.heat > 84 || (inCool && ship.heat > 62)) && order !== 'WITHDRAW') {
       var coolState = ship.coolant <= 0.01 ? '工质耗尽 · 冷漂' : '散热';
       var curH = ship.heading;
-      var coolRes = global.Maneuver ? Maneuver.request(ship, sim, coolState, curH) : null;
-      if (!global.Maneuver) { ship.state = coolState; ship.desired = curH; }
-      ship.throttle = 0;
-      if (coolRes && !coolRes.ok) {
-        // 因状态迁移被拒（如已脱离战场/失超锁死）：保持当前安全态并继续滑行
-        ship.desired = curH;
+      if (global.Maneuver) {
+        Maneuver.step(ship, sim, { state: coolState, desired: curH, desiredSpeed: ship.speed, freeze: true, thrustAllowed: false });
+      } else {
+        ship.state = coolState; ship.desired = curH;
       }
       return;
     }
@@ -389,7 +498,8 @@
     if (hullRatio < tac.retreatHull || ship.nozzleHp <= 0 || order === 'WITHDRAW') {
       var retreatState = order === 'WITHDRAW' && hullRatio >= tac.retreatHull ? '受令撤退' : '脱离战场';
       if (ship.nozzleHp <= 0) {
-        Maneuver.request(ship, sim, retreatState, ship.heading);
+        if (global.Maneuver) Maneuver.step(ship, sim, { state: '喷嘴失能 · 冷漂', desired: ship.heading, freeze: true, thrustAllowed: false });
+        else ship.state = '喷嘴失能 · 冷漂';
         return;
       }
       if (!ship.retreatPoint) {
@@ -427,6 +537,11 @@
       // 突击=压近占位线激进接敌；据守=拉远占位线保持距离
       if (order === 'CHARGE') hold *= 0.55;
       else if (order === 'HOLD') hold *= 1.6;
+      // 占位半径低通（90 推演秒）：导演相位 / 指令切换时轨道半径渐变，航路点不瞬移
+      var g = guidanceOf(ship);
+      if (g.hold == null || orderChangedOf(ship, g)) g.hold = hold;
+      else g.hold += (hold - g.hold) * (1 - Math.exp(-1 / 90));
+      hold = g.hold;
       // 横向绕行角速度：按该舰巡航能力封顶，艇级快、主力舰慢
       var omega = orbitOmega(ship, c, hold, cap);
       if (d > hold * 1.25) {
@@ -493,8 +608,13 @@
       navTo(ship, sim, objective, { speedCap: cap * 0.3, stop: true }, '警戒待命');
       return;
     }
+    // 占位切换带滞回：进入减速占位 ≤12000 km，退回推进 ≥17000 km，
+    // 避免在速度下限附近反复跨越同一阈值造成状态乒乓
+    var enterBrake = od < 12000;
+    var leaveBrake = od > 17000;
+    var brakeState = ship.state === '减速占位' ? !leaveBrake : enterBrake;
     var cruiseState = (tac.stealthApproach && !sim.director.ignited && c.stealth > 0.28) ? '静默滑行'
-      : (od < 14000 ? '减速占位' : '推进');
+      : (brakeState ? '减速占位' : '推进');
     navTo(ship, sim, objective, {
       speedCap: cruiseState === '静默滑行' ? cap * 0.22 : cap
     }, cruiseState);

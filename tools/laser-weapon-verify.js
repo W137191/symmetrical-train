@@ -73,7 +73,11 @@ var lsFar = laserTick(true, 31000, 1);
 check('超出 30,000 km 射程不命中', lsFar.hullDrop === 0 && lsFar.shieldDrop === 0 && lsFar.beam === false);
 
 // ---------- 4. 过热锁死与冷却恢复 ----------
-var lockRes = laserTick(true, 20000, 12, function (s, a) { a.heat = 83.5; });
+// 将舰艏对准靶舰以授权推进：v0.38 起「朝向不匹配被拒」严格停推，
+// 过热测试需要合法推力与激光废热共同升温，不能用被拒态的非法油门凑阈值
+var lockRes = laserTick(true, 20000, 12, function (s, a) {
+  a.heat = 83.5; a.heading = { x: 1, y: 0, z: 0 };
+});
 check('热量达到 92 触发过热锁死并停止光束',
   lockRes.a.laserOverheated === true && lockRes.beam === false && lockRes.a.laserLockUntil > lockRes.s.time,
   'heat=' + lockRes.a.heat.toFixed(1) + ' · lockUntil=' + lockRes.a.laserLockUntil);
