@@ -196,6 +196,25 @@ function send(method, params, sessionId) {
   console.log('[运行错误]', errs.length ? errs.slice(0, 4).join('\n---\n') : '无');
   console.log(fail.length ? '失败: ' + fail.join('; ') : '全部检查通过');
 
+  // 同步刷新画布索引中的指令面板截图，使展示画面与当前舰船/武备模型一致
+  await s('Runtime.evaluate', { expression: `(function(){
+    var D=window.DEMO, ui=D.ui, R=D.renderer, S=D.sim;
+    document.getElementById('intro').classList.add('is-hidden');
+    document.getElementById('intro').style.display='none';
+    R.introActive=false; ui.paused=true;
+    var s0=S.ships.find(function(x){return x.side==='blue'&&x.alive;});
+    if(s0){
+      ui.select(s0.id);
+      R.camTarget.set(S.base.pos.x*CONFIG.SCENE_SCALE,S.base.pos.y*CONFIG.SCENE_SCALE,S.base.pos.z*CONFIG.SCENE_SCALE);
+      R.radius=30; R.autoCam=false; R.snapCamera();
+    }
+    for(var k=0;k<6;k++){ R.render(S,0.016); ui.update(S,0,60,1); }
+  })()`, returnByValue: true });
+  await new Promise(function (r) { setTimeout(r, 300); });
+  const shot = await s('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(ROOT, 'shots', 'orders-panel.png'), Buffer.from(shot.data, 'base64'));
+  console.log('[截图]', path.join(ROOT, 'shots', 'orders-panel.png'));
+
   srv.close(); browser.kill('SIGKILL');
   try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch (e) {}
   process.exit(fail.length ? 1 : 0);

@@ -836,3 +836,10 @@
   - `syncMissiles` 弹体几何改为共享 6 棱锥/柱，弹体与尾焰色系统一取 `FACTION_PALETTE`，修正共享几何误 dispose。
 - 新增 `tools/weapon-verify.js`：10 舰型炮塔露出/比例/坡面贴合/炮口一致、CIWS 贴面嵌入与镜像、挂架连接、光束起束误差、弹体共享几何、NaN/GL/运行错误共 12 类断言，并产出 `shots/weapon-closeup.png` 与 `shots/weapon-detail.png`；删除临时 `tools/_weapon-audit.js`。
 - 全量回归：`weapon-verify / scale-verify / model-verify / nozzles-verify / motion-verify / hud-labels-verify / game-verify / laser-ui-verify / laser-control-verify / laser-weapon-verify / maneuver-stability-verify / ui-align-verify / steering-verify / orders-verify / emp-weapon-verify / heading-verify` 全部通过。
+
+## 2026-12-27 · v0.39.1（画布元数据与索引截图同步至当前舰船/武备）
+
+- 说明：`未来太阳系航运战斗demo设计.miora` 与 `shots/laser-ui.miora` 是 WorkBuddy 画布/媒体的二进制元数据（索引 `shots/` 截图），不含舰船或武备设计参数；一致性体现在其所索引的截图与当前模型同步。
+- 刷新画布索引中过期的 11 张截图至 v0.39.0 当前舰船/武备状态：`01-点火逼近`、`02-远距压制`、`03-回看早期`、`04-中盘混战`、`05-终局`、`特写-14距离`、`orders-panel`、`postfx-on/off`、`maneuver-fixed`；`laser-ui.png` 已由 `laser-ui-verify` 同步刷新。外部参考图 `ref-reference.png` 保持原样。
+- `tools/orders-verify.js` 末尾补充 `orders-panel.png` 截图同步（隐藏开场层、选中己方舰并聚焦旗舰），使该画布图随回归自动保持最新。
+- 将 `shots/laser-ui.miora` 与已更新的根画布 `.miora` 一并纳入版本库并推送 `origin/taikong`。
