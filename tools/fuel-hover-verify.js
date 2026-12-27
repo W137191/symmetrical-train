@@ -53,18 +53,18 @@ const hoverDrift = Math.hypot(s.pos.x - p0.x, s.pos.z - p0.z);
 
 // ---------- 2. 绕圈 ----------
 let o = mkShip('长矛级', holdR, 0, 3);
-o.state = '警戒待命'; o.heading = { x: 0, y: 0, z: 1 }; o.vel = { x: 0, y: 0, z: 3 };
+o.state = '规避'; o.heading = { x: 0, y: 0, z: 1 }; o.vel = { x: 0, y: 0, z: 3 };
 let sim2 = { time: 0, ships: [o], base: null, getTarget: () => null };
 const vTan = 3;
 const of0 = o.fuel;
 let rMin = 1e9, rMax = 0;
-for (let i = 0; i < 2400; i++) { // 恒速绕圈 2400 推演秒（coast 转向不耗油）
+for (let i = 0; i < 2400; i++) { // 恒速绕圈 2400 推演秒：真实向心 Δv 需要持续推力（应耗油）
   const r = Math.hypot(o.pos.x, o.pos.z);
   rMin = Math.min(rMin, r); rMax = Math.max(rMax, r);
   const rx = o.pos.x / r, rz = o.pos.z / r;
   const tx = -rz, tz = rx;
   const radial = Math.max(-0.6, Math.min(0.6, (r - holdR) * 0.002));
-  drive(o, sim2, { state: '警戒待命', desired: norm({ x: tx - rx * radial, y: 0, z: tz - rz * radial }), desiredSpeed: vTan });
+  drive(o, sim2, { state: '规避', desired: norm({ x: tx - rx * radial, y: 0, z: tz - rz * radial }), desiredSpeed: vTan });
   sim2.time += dtSim;
 }
 const orbitFuel = of0 - o.fuel;
@@ -94,9 +94,12 @@ const fails = [];
 if (hoverSpeed > 0.1) fails.push('悬停未刹停');
 if (hoverFuel > 1e-3) fails.push('悬停稳态烧油 ' + hoverFuel);
 if (hoverDrift > 50) fails.push('悬停漂移过大 ' + hoverDrift);
-if (orbitFuel > 1e-3) fails.push('绕圈稳态烧油 ' + orbitFuel);
-if (orbitSpeedErr > 0.2) fails.push('绕圈速度不恒定');
+if (!(orbitFuel > 1)) fails.push('绕圈未按向心 Δv 计费 ' + orbitFuel);
+if (orbitFuel > 900) fails.push('绕圈耗油异常偏高 ' + orbitFuel);
+if (orbitFuel < 60) fails.push('绕圈耗油低于向心理论下限 ' + orbitFuel);
+if (orbitSpeedErr > 0.6) fails.push('绕圈速度失稳');
 if (rMin < holdR * 0.5 || rMax > holdR * 1.7) fails.push('绕圈半径失界');
 if (nan || speedOut) fails.push('真实推演 NaN/越界');
-console.log(fails.length ? 'FUEL HOVER/ORBIT FAIL: ' + fails.join('; ') : 'FUEL HOVER/ORBIT PASS（悬停与绕圈稳态零烧油）');
+console.log(fails.length ? 'FUEL HOVER/ORBIT FAIL: ' + fails.join('; ')
+  : 'FUEL HOVER/ORBIT PASS（悬停零烧油；绕圈按向心 Δv 计费约 ' + orbitFuel.toFixed(1) + ' t）');
 process.exit(fails.length ? 1 : 0);

@@ -113,7 +113,7 @@
   }
 
   /* 仅校验，不修改 ship。返回 { ok, code, reason, safeState, group, align, angleDeg } */
-  function validate(ship, sim, nextState, desired) {
+  function validate(ship, sim, nextState, desired, targetSpeed) {
     var rule = RULES[nextState];
     var safe = safeStateFor(ship);
     function reject(code, reason, extra) {
@@ -141,7 +141,15 @@
       return reject('INVALID_HEADING', '当前朝向或目标朝向非法（零向量 / NaN），拒绝机动');
     }
     var hd = norm(ship.heading), dd = norm(desired);
-    var align = Math.max(-1, Math.min(1, dot(hd, dd)));
+    // 物理对齐：主推/反推沿 ±舰艏，故以「所需 Δv 方向与 ±舰艏的对齐度」为准
+    var spdT = targetSpeed != null ? targetSpeed : (ship.desiredSpeed != null ? ship.desiredSpeed : 0);
+    var vv0 = valid(ship.vel) ? ship.vel : { x: 0, y: 0, z: 0 };
+    var dvx = dd.x * spdT - vv0.x, dvy = dd.y * spdT - vv0.y, dvz = dd.z * spdT - vv0.z;
+    var dvM = Math.sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
+    var align = dvM > 1e-6
+      ? Math.abs(dot(hd, { x: dvx / dvM, y: dvy / dvM, z: dvz / dvM }))
+      : 1;
+    align = Math.max(0, Math.min(1, align));
     var angleDeg = Math.acos(align) * 180 / Math.PI;
     var info = { group: rule.group, align: +align.toFixed(4), angleDeg: +angleDeg.toFixed(1) };
 
@@ -359,8 +367,9 @@
       m.cmdDesired = cmdDesired;
     }
 
-    // 4. 状态迁移校验
-    var res = validate(ship, sim, nextState, cmdDesired);
+    // 4. 状态迁移校验（按所需 Δv 方向与 ±舰艏的对齐度）
+    var vTgt = (intent && intent.desiredSpeed != null) ? intent.desiredSpeed : (ship.desiredSpeed || 0);
+    var res = validate(ship, sim, nextState, cmdDesired, vTgt);
     var committed = false;
     if (!res.ok) {
       rejectState(ship, m, res, nextState, now);

@@ -51,7 +51,8 @@
     var docking = state === '靠泊泵注' || state === '待补给';
     var margin = CONFIG.VISUAL.separationMargin || 1.35;
     var lenA = CONFIG.visualLengthKm(ship.cls);
-    var Tlook = 90; // 推演秒：对向接近需提前预判，否则转向半径来不及避让
+    // 牛顿惯性下 Δv 受推力限制，避让必须远早于贴近：按推演秒长前瞻（相对速度×时间）
+    var Tlook = 600;
     var sx = 0, sy = 0, sz = 0;
     var g = guidanceOf(ship);
     g.urgent = [];

@@ -65,23 +65,20 @@ for (let i = 0; i < frames; i++) {
   let dh = Math.acos(Math.max(-1, Math.min(1, ship.heading.x * prevH.x + ship.heading.y * prevH.y + ship.heading.z * prevH.z)));
   maxTurnStep = Math.max(maxTurnStep, deg(dh));
   if (deg(dh) > F.maxTurnRateDeg * dt + 1e-6) bad.push('T+' + t.toFixed(3) + ' 单帧转角 ' + deg(dh).toFixed(4) + '° > 上限');
-  // 断言 2：速度方向不反向
-  const vd = ship.vel.x * prevV.x + ship.vel.y * prevV.y + ship.vel.z * prevV.z;
-  if (vd < -1e-9) { reverseCount++; bad.push('T+' + t.toFixed(3) + ' velocity 反向 dot=' + vd.toFixed(4)); }
-  // 断言 3：速度范围与加减速限幅
+  // 断言 2：单帧速度矢量变化 ≤ 最大加速度 × dt（推力上限，含质量比；转向本身不产生 Δv）
+  const dvx = ship.vel.x - prevV.x, dvy = ship.vel.y - prevV.y, dvz = ship.vel.z - prevV.z;
+  const dvMag = Math.hypot(dvx, dvy, dvz);
+  maxSpeedStep = Math.max(maxSpeedStep, dvMag);
+  if (dvMag > lim0.maxAccel * dt + 1e-6) bad.push('T+' + t.toFixed(3) + ' 单帧 |Δv| ' + dvMag.toFixed(4) + ' > ' + (lim0.maxAccel * dt).toFixed(4));
+  // 断言 3：速度范围与速度大小一致
   minSpeedSeen = Math.min(minSpeedSeen, ship.speed); maxSpeedSeen = Math.max(maxSpeedSeen, ship.speed);
   if (ship.speed < lim0.minSpeed - 1e-6 || ship.speed > lim0.maxSpeed + 1e-6) bad.push('T+' + t.toFixed(3) + ' speed 越界 ' + ship.speed.toFixed(2));
+  const vmagChk = Math.hypot(ship.vel.x, ship.vel.y, ship.vel.z);
+  if (Math.abs(ship.speed - vmagChk) > 1e-6) bad.push('T+' + t.toFixed(3) + ' speed 与 |vel| 不一致');
+  // 断言 4：速度大小变化 ≤ |Δv| 上限
   const ds = Math.abs(ship.speed - Math.hypot(prevV.x, prevV.y, prevV.z));
-  const dsLim = Math.max(lim0.maxAccel, lim0.maxDecel) * dt + 1e-6;
-  maxSpeedStep = Math.max(maxSpeedStep, ds);
+  const dsLim = lim0.maxAccel * dt + 1e-6;
   if (ds > dsLim) bad.push('T+' + t.toFixed(3) + ' 单帧 Δspeed ' + ds.toFixed(4) + ' 超限 ' + dsLim.toFixed(4));
-  // 断言 4：velocity 方向严格 = heading
-  const vmag = Math.hypot(ship.vel.x, ship.vel.y, ship.vel.z);
-  if (vmag > 1e-6) { // 悬停 speed=0 时速度为零向量，方向无意义，跳过
-    const alignErr = Math.acos(Math.max(-1, Math.min(1, (ship.vel.x * ship.heading.x + ship.vel.y * ship.heading.y + ship.vel.z * ship.heading.z) / vmag)));
-    maxAlignErr = Math.max(maxAlignErr, deg(alignErr));
-    if (deg(alignErr) > 1e-4) bad.push('T+' + t.toFixed(3) + ' vel 方向偏离 heading ' + deg(alignErr).toFixed(4) + '°');
-  }
   // 断言 5：角速度不超过上限
   if (Math.abs(ship.omega) > F.maxTurnRateDeg + 1e-3) bad.push('T+' + t.toFixed(3) + ' omega 超限 ' + ship.omega.toFixed(2));
   prevH = { x: ship.heading.x, y: ship.heading.y, z: ship.heading.z };
@@ -103,7 +100,7 @@ const sim = new Simulation(CONFIG.SEED);
 const dtSim = CONFIG.TICK, dtReal = dtSim / (CONFIG.TIME_SCALE || 1);
 const maxAllowedDeg = F.maxTurnRateDeg * dtReal;
 const prevH2 = {}, prevV2 = {}, lastTarget = {}, lockAt = {}, aliveAtSwitch = {};
-let gameBad = [], gameMaxStep = 0, gameReverse = 0, gameSpeedOut = 0, gameMaxDsRatio = 0;
+let gameBad = [], gameMaxStep = 0, gameReverse = 0, gameDvBad = 0, gameSpeedOut = 0, gameMaxDsRatio = 0;
 let earlySwitch = 0, switchCount = 0, holdViol = [];
 let prevPos = {}, maxPosResidual = 0, resolvePush = 0;
 const holdSim = F.targetHoldSec * (CONFIG.TIME_SCALE || 1);
@@ -127,8 +124,11 @@ for (let step = 0; step < 3600; step++) {
       if (deg(dh) > maxAllowedDeg + 1e-4) gameBad.push(s.name + '@' + sim.time.toFixed(0) + ' turn ' + deg(dh).toFixed(3) + '>' + maxAllowedDeg.toFixed(3));
     }
     if (prevV2[s.id]) {
-      const vd = v.x * prevV2[s.id].x + v.y * prevV2[s.id].y + v.z * prevV2[s.id].z;
-      if (vd < -1e-7) { gameReverse++; gameBad.push(s.name + '@' + sim.time.toFixed(0) + ' vel reverse'); }
+      const limNow = FlightControl.limitsFor(s);
+      const dvStep = Math.hypot(v.x - prevV2[s.id].x, v.y - prevV2[s.id].y, v.z - prevV2[s.id].z);
+      if (dvStep > limNow.maxAccel * dtReal + 1e-6) {
+        gameDvBad++; gameBad.push(s.name + '@' + sim.time.toFixed(0) + ' |Δv| ' + dvStep.toFixed(4) + '>' + (limNow.maxAccel * dtReal).toFixed(4));
+      }
     }
     const lim = FlightControl.limitsFor(s);
     if (s.speed < lim.minSpeed - 1e-5 || s.speed > lim.maxSpeed + 1e-5) { gameSpeedOut++; gameBad.push(s.name + ' speed out ' + s.speed); }
@@ -160,18 +160,17 @@ for (let step = 0; step < 3600; step++) {
 
 console.log('\n# 合成场景断言');
 console.log('max_turn_rate(deg/s)=' + F.maxTurnRateDeg + '  dt=' + dt.toFixed(4) + '  单帧上限=' + (F.maxTurnRateDeg * dt).toFixed(4) + '°');
-console.log('实测最大单帧转角=' + maxTurnStep.toFixed(4) + '°  最大 Δspeed=' + maxSpeedStep.toFixed(4) + ' km/s  速度范围=[' + minSpeedSeen.toFixed(2) + ',' + maxSpeedSeen.toFixed(2) + '] km/s');
-console.log('velocity 反向次数=' + reverseCount + '  vel/heading 最大偏差=' + maxAlignErr.toFixed(6) + '°');
+console.log('实测最大单帧转角=' + maxTurnStep.toFixed(4) + '°  最大单帧 |Δv|=' + maxSpeedStep.toFixed(4) + ' km/s  速度范围=[' + minSpeedSeen.toFixed(2) + ',' + maxSpeedSeen.toFixed(2) + '] km/s');
 console.log('# 合成场景失败项: ' + (bad.length ? bad.join(' ; ') : '无'));
 
 console.log('\n# 真实推演 3600 步断言');
 console.log('dtReal=' + dtReal.toFixed(5) + 's  单步转角上限=' + maxAllowedDeg.toFixed(4) + '°  实测最大=' + gameMaxStep.toFixed(4) + '°');
-console.log('velocity 反向=' + gameReverse + '  速度越界=' + gameSpeedOut + '  最大 Δspeed/上限=' + gameMaxDsRatio.toFixed(3));
+console.log('单步 |Δv| 超限=' + gameDvBad + '  速度越界=' + gameSpeedOut + '  最大 Δspeed/上限=' + gameMaxDsRatio.toFixed(3));
 console.log('位置硬推次数=' + resolvePush + '  最大位置残差=' + maxPosResidual.toFixed(3) + ' km');
 console.log('目标切换次数=' + switchCount + '  早切换(旧目标存活且未满保持期)=' + earlySwitch + (holdViol.length ? ' 例: ' + holdViol.join(' ; ') : ''));
 console.log('真实推演失败项: ' + (gameBad.length ? gameBad.slice(0, 10).join(' ; ') : '无'));
 
 if (resolvePush > 0) gameBad.push('存在绕过飞控的位置硬推 ' + resolvePush + ' 次（最大残差 ' + maxPosResidual.toFixed(1) + ' km）');
-const ok = bad.length === 0 && gameBad.length === 0 && reverseCount === 0 && gameReverse === 0 && earlySwitch === 0;
+const ok = bad.length === 0 && gameBad.length === 0 && gameDvBad === 0 && earlySwitch === 0;
 console.log('\n' + (ok ? 'STEERING VERIFY PASS' : 'STEERING VERIFY FAIL'));
 process.exit(ok ? 0 : 1);

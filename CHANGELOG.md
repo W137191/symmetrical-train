@@ -851,3 +851,20 @@
 - 新增 `tools/fuel-hover-verify.js`：悬停稳态 1200s 燃料增量 0、位置漂移 0；绕圈稳态 2400s 燃料增量 0、半径 [2600,2622]；真实推演 3600 步无 NaN/越界。
 - `tools/steering-verify.js`：速度为零向量时跳过「vel 方向=heading」断言（悬停合法）。
 - 回归：`fuel-hover / motion(穿插0) / steering / maneuver-stability / orders / game / laser-weapon / heading` 全部 PASS。
+
+## 2026-12-27 · v0.40.0（牛顿真空机动：速度独立积分 / 推力约束 / 姿态惯性 / 全 Δv 计费）
+
+- `js/flight-control.js` 重写为 `newton-v1`：
+  - 速度矢量独立于姿态：`pos += vel·dt`，仅推力能改变 `vel`；转向不再带动速度。
+  - 期望输入改为「期望速度矢量」= `desired × desiredSpeed`；按所需 Δv 方向选最近喷嘴（aft 沿 +heading / fore 沿 -heading），有效加速度 = `maxAccel × cosθ`，低于锥角不点火；制动无需掉头，`decelMult 1.6→1.0`。
+  - 姿态动力学：角加速度上限 `angAccelDeg 150°/s²`、PD 收敛、无阻尼；RCS 转向按角位移扣工质（`rcsCostK 0.125`）。
+  - 推进剂：主推按 Δv 计费；`limitsFor` 加入质量比 `(dryT+propT)/(dryT+fuel)`，燃料下降加速度上升；取消最低速度地板（可 0 悬停/滑行）。
+  - 移除旧「大角度只减速/限速度地板/速度强制跟随航向」逻辑。
+- `js/maneuver.js`：`validate` 的对齐检查改为「所需 Δv 方向与 ±舰艏的对齐度」，适配反推无需掉头；`step` 把目标速度传入校验。
+- `js/ai.js`：避让前瞻 `Tlook 90→600` 推演秒，适配惯性下 Δv 受限的提前避让；`stationKeep` stop=刹停悬停、非 stop=恒速绕圈（绕圈现有向心 Δv 成本）。
+- 验收基线同步为物理断言：
+  - `steering-verify`：改为「单帧 |Δv| ≤ 最大加速度×dt」「转向不产生速度」「速度与 |vel| 一致」；真实推演 3600 步通过。
+  - `maneuver-stability-verify`：以单步 |Δv| 上限替代「期望航向不翻转」；通过。
+  - `fuel-hover-verify`：悬停 1200s 燃料增量 0、位置漂移 0；绕圈 2400s 按向心 Δv 计费 253.2 t（理论 ≈250 t）、半径 [2600,2610] km。
+  - `orders-verify`：WITHDRAW 不再要求先出现 HEADING_MISMATCH（反推可直接制动）。
+- 回归：`motion(穿插0) / steering / maneuver-stability / fuel-hover / orders / game / laser-weapon / laser-control / laser-ui / emp-weapon / hud-labels / ui-align / scale / model / nozzles / weapon / heading` 全部 PASS。

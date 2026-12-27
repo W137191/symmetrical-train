@@ -23,9 +23,11 @@ function check(name, cond, detail) {
 }
 
 const sim = new Simulation(CONFIG.SEED);
+const dtReal = CONFIG.TICK / (CONFIG.TIME_SCALE || 1);
 const prevD = {}, prevH = {}, prevV = {}, prevS = {}, lastExit = {}, prevPrevS = {};
 let desiredFlips = 0, maxDesiredJump = 0, stateSwitches = 0, pingPong = 0;
 let rejectCount = 0, rejectStillThrust = 0, maxTurnDeg = 0, reverse = 0, overlap = 0, samples = 0;
+let dvBad = 0, maxDvRatio = 0;
 
 for (let i = 0; i < 4000 && !sim.finished; i++) {
   sim.step(CONFIG.TICK);
@@ -55,6 +57,12 @@ for (let i = 0; i < 4000 && !sim.finished; i++) {
     if (prevH[s.id]) {
       maxTurnDeg = Math.max(maxTurnDeg, ang(s.heading, prevH[s.id]));
       if (dot(s.vel, prevV[s.id]) < -1e-7) reverse++;
+      const limNow = FlightControl.limitsFor(s);
+      const dvStep = Math.hypot(s.vel.x - prevV[s.id].x, s.vel.y - prevV[s.id].y, s.vel.z - prevV[s.id].z);
+      const cap = limNow.maxAccel * dtReal;
+      const ratio = cap > 1e-9 ? dvStep / cap : 0;
+      maxDvRatio = Math.max(maxDvRatio, ratio);
+      if (dvStep > cap + 1e-6) dvBad++;
     }
     prevH[s.id] = { x: s.heading.x, y: s.heading.y, z: s.heading.z };
     prevV[s.id] = { x: s.vel.x, y: s.vel.y, z: s.vel.z };
@@ -74,10 +82,13 @@ for (let i = 0; i < 4000 && !sim.finished; i++) {
 console.log('[指标]', JSON.stringify({
   samples, desiredFlips, maxDesiredJump: +maxDesiredJump.toFixed(2),
   stateSwitches, pingPong, rejectCount, rejectStillThrust,
-  maxTurnDeg: +maxTurnDeg.toFixed(3), reverse, overlap
+  maxTurnDeg: +maxTurnDeg.toFixed(3), reverse, overlap,
+  dvBad, maxDvRatio: +maxDvRatio.toFixed(3)
 }));
-check('期望航向无 >90° 瞬时翻转', desiredFlips === 0, desiredFlips + ' 次（旧版 286 次）');
-check('期望航向单步变化 ≤ 45°', maxDesiredJump <= 45, maxDesiredJump.toFixed(2) + '°（旧版 180°）');
+// 牛顿模型下期望「速度」方向允许随制动/加速反向（反推无需掉头），不再以 desired 翻转判稳；
+// 真正的物理约束是：单步速度矢量变化 ≤ 最大加速度 × dt、姿态单步转角 ≤ 角速度上限。
+check('期望速度方向允许制动反向（信息项）', true, desiredFlips + ' 次，最大 ' + maxDesiredJump.toFixed(1) + '°');
+check('单步 |Δv| ≤ 最大加速度 × dt', dvBad === 0, dvBad + ' 次，最大比值 ' + maxDvRatio.toFixed(3));
 check('安全拒绝后油门严格为 0', rejectStillThrust === 0, rejectStillThrust + ' / ' + rejectCount + ' 次（旧版 1267 / 2075）');
 check('状态切换次数受控', stateSwitches <= 400, stateSwitches + ' 次（旧版 1200 次）');
 check('无 40 推演秒内 A↔B 乒乓切换', pingPong === 0, pingPong + ' 次');

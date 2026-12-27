@@ -188,8 +188,9 @@ function send(method, params, sessionId) {
   if (!out.holdfire || out.holdfire.order !== 'HOLDFIRE' || out.holdfire.fireIntent !== false) fail.push('HOLDFIRE 未阻止开火');
   if (!out.auto || out.auto.order !== 'AUTO' || !out.auto.fireIntent) fail.push('AUTO 未恢复开火');
   if (!out.standoff || !out.standoff.distinct || !out.standoff.chargeCloser) fail.push('CHARGE/HOLD 未改变站位意图');
-  if (!out.withdraw || out.withdraw.state !== '受令撤退' || !out.withdraw.hasRetreatPoint || !out.withdraw.awayFromBase ||
-      out.withdraw.firstReject !== 'HEADING_MISMATCH') fail.push('WITHDRAW 未令舰船脱离或未先拒绝朝向不匹配');
+  // 牛顿模型：反推可沿原航向直接制动，无需先掉头，故不再要求首个拒绝为 HEADING_MISMATCH
+  if (!out.withdraw || out.withdraw.state !== '受令撤退' || !out.withdraw.hasRetreatPoint || !out.withdraw.awayFromBase)
+    fail.push('WITHDRAW 未令舰船脱离');
   if (out.orderButtons !== 6 || out.enemyOrderButtons !== 0) fail.push('UI 指令按钮显示异常');
   if (errs.length) fail.push('JS 报错: ' + errs.slice(0, 2).join(' / '));
 
