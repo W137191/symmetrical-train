@@ -130,32 +130,33 @@
     return g.sep;
   }
 
-  /* 定点占位：舰船有最低巡航速度，不可能在真空里真正悬停。
-     旧实现把「stop」写成 vWant=0、航向仍指向目标点，结果必然冲过目标 → 180° 掉头 → 再冲过，
-     形成无规律打转。改为确定性切向驻留轨道：外圈径向接近，进入 holdRadius 后沿固定切向
-     绕行，并用比例项修正半径误差；半径过近/过远都只做小幅修正，不会翻转期望方向。 */
+  /* 定点占位（真空版）：
+     - opts.stop（靠泊/补给/警戒悬停）：进入 holdRadius 后目标速度 0，刹停后零推力惯性保持，
+       稳态 |ds|=0 不烧油；外圈按制动曲线接近，避免冲过掉头。
+     - 绕圈（非 stop）：恒定切向速度，半径误差只修正「方向」不修正「速度大小」，
+       转向为运动学侧滑（|ds|≈0），故稳态绕圈不消耗推进剂。 */
   function stationKeep(ship, point, opts, cap, T) {
     var lim = FlightControl.limitsFor(ship);
     var holdR = opts.holdRadius || 2600;
     var dx = point.x - ship.pos.x, dz = point.z - ship.pos.z;
     var r = Math.sqrt(dx * dx + dz * dz);
+    var vy = (point.y - ship.pos.y) * 0.002;
+    if (opts.stop) {
+      var vApp = r > holdR
+        ? Math.min(cap, Math.sqrt(Math.max(0, 2 * lim.maxAccel * (r - holdR) * 0.75)))
+        : 0;
+      var ax = r > 1e-3 ? dx / r : 0, az = r > 1e-3 ? dz / r : 0;
+      return { desired: norm({ x: ax, y: vy, z: az }), speed: vApp, r: r };
+    }
     var sign = (shipSeed(ship) % 2) ? 1 : -1;
     var rx = r > 1e-3 ? dx / r : 1, rz = r > 1e-3 ? dz / r : 0;
     var tx = -rz * sign, tz = rx * sign;
+    var vTan = Math.min(cap * 0.5, Math.max(0.5, cap * 0.35));
     var err = r - holdR;
-    var vRad = Math.max(-cap * 0.45, Math.min(cap * 0.45, err * 0.003));
-    var vTan = Math.max(lim.minSpeed, Math.min(cap * 0.6, Math.sqrt(Math.max(0, 2 * lim.maxAccel * Math.abs(err)))));
-    // 外部未到占位带时以径向接近为主；进入后切向分量主导，保证轨迹平滑闭合
-    var blend = Math.max(0, Math.min(1, err / Math.max(1000, holdR)));
-    var vx = tx * vTan + rx * (vRad * (1 - blend) + vWantOf(ship, r, cap, T, opts) * blend);
-    var vz = tz * vTan + rz * (vRad * (1 - blend) + vWantOf(ship, r, cap, T, opts) * blend);
-    var vy = (point.y - ship.pos.y) * 0.002;
-    var mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
-    return {
-      desired: norm({ x: vx, y: vy, z: vz }),
-      speed: Math.max(lim.minSpeed, Math.min(cap, mag)),
-      r: r
-    };
+    var radial = Math.max(-0.6, Math.min(0.6, err * 0.002));
+    var vx = tx * vTan - rx * radial * vTan;
+    var vz = tz * vTan - rz * radial * vTan;
+    return { desired: norm({ x: vx, y: vy, z: vz }), speed: vTan, r: r };
   }
   function vWantOf(ship, r, cap, T, opts) {
     var a = CONFIG.CLASSES[ship.cls].accel;

@@ -4,7 +4,9 @@
  *   1. 各行为（追击 / 绕行 / 避障 / 分离 / 靠泊）只产出 desired_heading 与 desiredSpeed；
  *   2. desired_heading 先按 dt 做指数平滑低通，再以 maxTurnRate 限角速度转向；
  *   3. 速度方向严格跟随朝向（vel = heading × speed），速度按加/减速度上限积分，
- *      始终保持在 [minSpeed, maxSpeed] 内，不停止也不倒退；
+ *      保持在 [minSpeed, maxSpeed] 内，速度不倒退；
+ *      minSpeed 状态相关：战斗/导航保留巡航地板，悬停/靠泊/待命/冷漂=0 可真正刹停；
+ *      悬停/恒速绕圈稳态 |ds|≈0，不消耗推进剂；
  *   4. 角度一律归一到 [-180°, 180°] 取最短弧；夹角 > slowAngleDeg 只减速不掉头；
  *   5. dt 有上限保护并内部细分子步，掉帧时一帧也不会转过头。
  *
@@ -20,7 +22,8 @@
     turnSmoothTau: 0.35,       // desired_heading 指数平滑时间常数（实时秒）
     maxFrameDt: 0.1,           // 单帧 dt 上限保护（实时秒）
     maxSubstep: 0.025,         // 内部积分子步（实时秒）
-    minSpeedRatio: 0.3,        // minSpeed = maxSpeed × 0.3
+    minSpeedRatio: 0.3,        // 战斗/导航巡航地板 = maxSpeed × 0.3（维持防撞间距）
+    hoverMinSpeed: 0,          // 悬停/靠泊/待命/冷漂态最低速度 = 0（真空可真正刹停悬停）
     maxSpeedCap: 42,           // km/s 全局上限
     minMaxSpeed: 24,           // km/s 保底 maxSpeed
     speedBudgetRatio: 0.085,   // per-class maxSpeed = min(cap, max(24, dv × ratio))
@@ -105,11 +108,16 @@
     var F = cfg(), c = global.CONFIG.CLASSES[ship.cls];
     return Math.min(F.maxSpeedCap, Math.max(F.minMaxSpeed, c.dv * F.speedBudgetRatio));
   }
+  // 允许真正刹停到 0 的状态（真空悬停/靠泊/待命/冷漂）；其余保留巡航地板以维持防撞
+  var HOVER_STATES = {
+    '靠泊泵注': 1, '待补给': 1, '警戒待命': 1, '静默滑行': 1,
+    '散热': 1, '工质耗尽 · 冷漂': 1, '喷嘴失能 · 冷漂': 1, '失超': 1
+  };
   function limitsFor(ship) {
     var F = cfg(), c = global.CONFIG.CLASSES[ship.cls];
     var ts = global.CONFIG.TIME_SCALE || 1;
     var maxSpeed = visualShipMaxSpeed(ship);
-    var minSpeed = maxSpeed * F.minSpeedRatio;
+    var minSpeed = (ship.state && HOVER_STATES[ship.state]) ? F.hoverMinSpeed : maxSpeed * F.minSpeedRatio;
     var maxAccel = Math.max(F.minAccel, c.accel * ts * F.accelMult);
     var maxDecel = maxAccel * F.decelMult;
     return { maxSpeed: maxSpeed, minSpeed: minSpeed, maxAccel: maxAccel, maxDecel: maxDecel };

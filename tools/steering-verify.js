@@ -76,10 +76,12 @@ for (let i = 0; i < frames; i++) {
   maxSpeedStep = Math.max(maxSpeedStep, ds);
   if (ds > dsLim) bad.push('T+' + t.toFixed(3) + ' 单帧 Δspeed ' + ds.toFixed(4) + ' 超限 ' + dsLim.toFixed(4));
   // 断言 4：velocity 方向严格 = heading
-  const vmag = Math.hypot(ship.vel.x, ship.vel.y, ship.vel.z) || 1;
-  const alignErr = Math.acos(Math.max(-1, Math.min(1, (ship.vel.x * ship.heading.x + ship.vel.y * ship.heading.y + ship.vel.z * ship.heading.z) / vmag)));
-  maxAlignErr = Math.max(maxAlignErr, deg(alignErr));
-  if (deg(alignErr) > 1e-4) bad.push('T+' + t.toFixed(3) + ' vel 方向偏离 heading ' + deg(alignErr).toFixed(4) + '°');
+  const vmag = Math.hypot(ship.vel.x, ship.vel.y, ship.vel.z);
+  if (vmag > 1e-6) { // 悬停 speed=0 时速度为零向量，方向无意义，跳过
+    const alignErr = Math.acos(Math.max(-1, Math.min(1, (ship.vel.x * ship.heading.x + ship.vel.y * ship.heading.y + ship.vel.z * ship.heading.z) / vmag)));
+    maxAlignErr = Math.max(maxAlignErr, deg(alignErr));
+    if (deg(alignErr) > 1e-4) bad.push('T+' + t.toFixed(3) + ' vel 方向偏离 heading ' + deg(alignErr).toFixed(4) + '°');
+  }
   // 断言 5：角速度不超过上限
   if (Math.abs(ship.omega) > F.maxTurnRateDeg + 1e-3) bad.push('T+' + t.toFixed(3) + ' omega 超限 ' + ship.omega.toFixed(2));
   prevH = { x: ship.heading.x, y: ship.heading.y, z: ship.heading.z };

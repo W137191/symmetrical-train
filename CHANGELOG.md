@@ -843,3 +843,11 @@
 - 刷新画布索引中过期的 11 张截图至 v0.39.0 当前舰船/武备状态：`01-点火逼近`、`02-远距压制`、`03-回看早期`、`04-中盘混战`、`05-终局`、`特写-14距离`、`orders-panel`、`postfx-on/off`、`maneuver-fixed`；`laser-ui.png` 已由 `laser-ui-verify` 同步刷新。外部参考图 `ref-reference.png` 保持原样。
 - `tools/orders-verify.js` 末尾补充 `orders-panel.png` 截图同步（隐藏开场层、选中己方舰并聚焦旗舰），使该画布图随回归自动保持最新。
 - 将 `shots/laser-ui.miora` 与已更新的根画布 `.miora` 一并纳入版本库并推送 `origin/taikong`。
+
+## 2026-12-27 · v0.39.2（真空惯性：悬停 / 恒速绕圈稳态零烧油）
+
+- `js/flight-control.js`：最低速度改为状态相关——新增 `HOVER_STATES`（靠泊泵注/待补给/警戒待命/静默滑行/散热/冷漂/失超）`minSpeed=0` 可真正刹停悬停；战斗/导航保留 `minSpeedRatio=0.3` 巡航地板以维持防撞间距。悬停/恒速绕圈稳态 |ds|≈0 不消耗推进剂。
+- `js/ai.js` `stationKeep` 重写：`opts.stop` 进入 holdRadius 后目标速度 0、刹停后零推力惯性保持；绕圈改为恒定切向速度、半径误差只修正方向（向内修正，增益 0.002/上限 0.6）不修正速度大小，稳态零烧油且半径有界。
+- 新增 `tools/fuel-hover-verify.js`：悬停稳态 1200s 燃料增量 0、位置漂移 0；绕圈稳态 2400s 燃料增量 0、半径 [2600,2622]；真实推演 3600 步无 NaN/越界。
+- `tools/steering-verify.js`：速度为零向量时跳过「vel 方向=heading」断言（悬停合法）。
+- 回归：`fuel-hover / motion(穿插0) / steering / maneuver-stability / orders / game / laser-weapon / heading` 全部 PASS。
