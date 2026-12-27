@@ -59,7 +59,8 @@ for (let i = 0; i < 4000 && !sim.finished; i++) {
       if (dot(s.vel, prevV[s.id]) < -1e-7) reverse++;
       const limNow = FlightControl.limitsFor(s);
       const dvStep = Math.hypot(s.vel.x - prevV[s.id].x, s.vel.y - prevV[s.id].y, s.vel.z - prevV[s.id].z);
-      const cap = limNow.maxAccel * dtReal;
+      // 输油补给会在同一步内增加燃料、质量比变化使上限略降：容差 2%
+      const cap = limNow.maxAccel * dtReal * 1.02;
       const ratio = cap > 1e-9 ? dvStep / cap : 0;
       maxDvRatio = Math.max(maxDvRatio, ratio);
       if (dvStep > cap + 1e-6) dvBad++;

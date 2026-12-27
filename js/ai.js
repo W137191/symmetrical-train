@@ -51,20 +51,23 @@
     var docking = state === '靠泊泵注' || state === '待补给';
     var margin = CONFIG.VISUAL.separationMargin || 1.35;
     var lenA = CONFIG.visualLengthKm(ship.cls);
-    // 牛顿惯性下 Δv 受推力限制，避让必须远早于贴近：按推演秒长前瞻（相对速度×时间）
-    var Tlook = 600;
+    // 牛顿惯性下 Δv 受推力限制：中等前瞻 + 相对速度感知的安全半径，避免长期强侧推抖动
+    var Tlook = 480;
     var sx = 0, sy = 0, sz = 0;
     var g = guidanceOf(ship);
     g.urgent = [];
 
     sim.ships.forEach(function (o) {
       if (!o.alive || o === ship) return;
-      var safe = (lenA + CONFIG.visualLengthKm(o.cls)) * 0.5 * (docking ? 1.25 : Math.max(margin, 1.55));
       var rx = ship.pos.x - o.pos.x, ry = ship.pos.y - o.pos.y, rz = ship.pos.z - o.pos.z;
       var vx = (ship.vel ? ship.vel.x : 0) - (o.vel ? o.vel.x : 0);
       var vy = (ship.vel ? ship.vel.y : 0) - (o.vel ? o.vel.y : 0);
       var vz = (ship.vel ? ship.vel.z : 0) - (o.vel ? o.vel.z : 0);
       var vv = vx * vx + vy * vy + vz * vz;
+      var relSpeed = Math.sqrt(vv);
+      var baseSafe = (lenA + CONFIG.visualLengthKm(o.cls)) * 0.5 * (docking ? 1.25 : Math.max(margin, 1.55));
+      // 高速时按 12 推演秒的额外缓冲扩大安全半径，低速不触发
+      var safe = baseSafe + relSpeed * 18;
       var t = vv > 1e-6
         ? Math.max(0, Math.min(Tlook, -(rx * vx + ry * vy + rz * vz) / vv))
         : 0;
@@ -77,7 +80,7 @@
         g.urgent.push({ dir: d0 > 1e-3 ? { x: rx / d0, y: ry / d0, z: rz / d0 } : { x: 0, y: 1, z: 0 },
                         w: (safe - d0) / safe, safe: safe });
       }
-      if (w <= 0) return;
+      if (w <= 0.06) return;
       // 会遇点近于阈值时，绕行方向取当前相对位置的垂向旁路（确定性侧选，不随机）
       var dir;
       if (df > 1e-3) dir = { x: fx / df, y: fy / df, z: fz / df };
@@ -119,11 +122,11 @@
       }
     }
 
-    // 低通滤波（5 推演秒）：即使几何关系突变，避让向量也不会单帧翻面
-    var alpha = 1 - Math.exp(-1 / 5);
+    // 低通滤波（12 推演秒）：即使几何关系突变，避让向量也不会单帧翻面
+    var alpha = 1 - Math.exp(-1 / 12);
     g.sep = lowpass3(g.sep, { x: sx, y: sy, z: sz }, alpha);
     var m = Math.sqrt(g.sep.x * g.sep.x + g.sep.y * g.sep.y + g.sep.z * g.sep.z);
-    var lim = cap * (docking ? 1.8 : 1.5);
+    var lim = cap * (docking ? 1.5 : 1.25);
     if (m > lim) {
       var k = lim / m;
       g.sep.x *= k; g.sep.y *= k; g.sep.z *= k;
@@ -219,6 +222,46 @@
       vWant: vWant, r: r, code: res ? res.code : 'OK'
     };
     return { dv: mag, vWant: vWant, r: r, desired: desired, throttle: ship.throttle };
+  }
+
+  /* 轨道速度制导（牛顿模型专用）：直接输出「期望速度矢量」
+     = 目标速度 + 恒定切向轨道速度 + 平滑径向修正 + 避让，
+     取代「追逐移动航点」——避免航点逼近时目标速度骤降再骤升的顿挫节奏。 */
+  function orbitNav(ship, sim, target, radius, cap, state) {
+    var c = CONFIG.CLASSES[ship.cls];
+    var dx = ship.pos.x - target.pos.x, dz = ship.pos.z - target.pos.z;
+    var r = Math.sqrt(dx * dx + dz * dz) || 1;
+    var rx = dx / r, rz = dz / r;
+    var sign = (shipSeed(ship) % 2) ? 1 : -1;
+    var tx = -rz * sign, tz = rx * sign;
+    var lim = FlightControl.limitsFor(ship);
+    var vOrb = Math.max(0.6, Math.min(cap * 0.85, lim.maxSpeed * 0.5));
+    var vRad = Math.max(-cap * 0.5, Math.min(cap * 0.5, (r - radius) * 0.0012));
+    var sep = separationVelocity(ship, sim, c, state, cap);
+    var bv = target.vel || { x: 0, y: 0, z: 0 };
+    var vx = bv.x + tx * vOrb + rx * vRad + sep.x;
+    var vy = (target.pos.y - ship.pos.y) * 0.0006 + sep.y;
+    var vz = bv.z + tz * vOrb + rz * vRad + sep.z;
+    // 近距紧急径向投影：贴近安全区时强制补足向外分量，避免轨道交会穿插
+    var urgent = guidanceOf(ship).urgent || [];
+    for (var ui = 0; ui < urgent.length; ui++) {
+      var uu = urgent[ui], ud = uu.dir;
+      var radial = vx * ud.x + vy * ud.y + vz * ud.z;
+      var need = -radial + cap * 0.55 * uu.w;
+      if (need > 0) { vx += ud.x * need; vy += ud.y * need; vz += ud.z * need; }
+    }
+    var mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    var desired = mag > 0.05 ? { x: vx / mag, y: vy / mag, z: vz / mag } : ship.heading;
+    desired = clampPitch(desired, 0.28, ship.heading);
+    var res = global.Maneuver ? Maneuver.step(ship, sim, {
+      state: state, desired: desired, desiredSpeed: mag
+    }) : null;
+    if (!global.Maneuver && state) ship.state = state;
+    ship.flightCmd = {
+      state: state || ship.state, desired: desired, speed: mag,
+      vWant: vOrb, r: r, code: res ? res.code : 'OK'
+    };
+    return { dv: mag, vWant: vOrb, r: r, desired: desired, throttle: ship.throttle };
   }
   function clamp01(x) { return Math.max(0, Math.min(1, x)); }
   function relSpeed(a, b) {
@@ -552,14 +595,13 @@
         var slotIn = leashTo(entryWaypoint(ship, target.pos, hold * 1.15), center, leashR);
         navTo(ship, sim, slotIn, { speedCap: cap }, '接近');
       } else if (d < hold * 0.55) {
-        // 脱离点要固定且落在活动范围内，否则又是追不上的移动目标
+        // 规避：直接指令外扩轨道速度（恒定切向 + 径向修正），不再追移动航点
         if (!ship.evasivePoint || dist(ship.pos, ship.evasivePoint) < 7000) {
           ship.evasivePoint = leashTo(orbitWaypoint(ship, target.pos, hold * 1.05, sim, omega), center, leashR);
         }
-        navTo(ship, sim, ship.evasivePoint, { speedCap: cap * 0.95 }, '规避');
+        orbitNav(ship, sim, target, hold * 1.05, cap * 0.95, '规避');
       } else {
-        navTo(ship, sim, leashTo(orbitWaypoint(ship, target.pos, hold, sim, omega), center, leashR),
-          { speedCap: cap * 0.72, baseVel: target.vel }, '交战');
+        orbitNav(ship, sim, target, hold, cap * 0.72, '交战');
       }
       fireAt(ship, sim, target, d, c, tac, D);
       return;

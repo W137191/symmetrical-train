@@ -121,7 +121,8 @@ for (let step = 0; step < 3600; step++) {
     if (prevH2[s.id]) {
       const dh = Math.acos(Math.max(-1, Math.min(1, h.x * prevH2[s.id].x + h.y * prevH2[s.id].y + h.z * prevH2[s.id].z)));
       gameMaxStep = Math.max(gameMaxStep, deg(dh));
-      if (deg(dh) > maxAllowedDeg + 1e-4) gameBad.push(s.name + '@' + sim.time.toFixed(0) + ' turn ' + deg(dh).toFixed(3) + '>' + maxAllowedDeg.toFixed(3));
+      const allow = FlightControl.turnRateDeg(s) * dtReal;
+      if (deg(dh) > allow + 1e-4) gameBad.push(s.name + '@' + sim.time.toFixed(0) + ' turn ' + deg(dh).toFixed(3) + '>' + allow.toFixed(3));
     }
     if (prevV2[s.id]) {
       const limNow = FlightControl.limitsFor(s);

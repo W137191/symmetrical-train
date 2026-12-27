@@ -27,10 +27,11 @@ check('无人机 4 喷嘴（前/后各 2，无侧组）', d.nozzleCount === 4 &&
 let r = Maneuver.validate(s, sim, '推进', h);
 check('朝向一致放行推进', r.ok && r.group === 'aft', r.reason);
 
-// 3. 朝向不匹配：拒绝状态切换并保持安全状态
+// 3. 朝向不匹配（牛顿模型）：所需 Δv 与 ±舰艏垂直时无法用主推/反推执行，拒绝并先做姿态调整
 s.state = '推进'; s.throttle = 0.8;
-r = Maneuver.request(s, sim, '减速占位', { x: -1, y: 0, z: 0 });
-check('朝向 180° 不匹配拒绝切换', !r.ok && r.code === 'HEADING_MISMATCH' && s.state === '姿态调整' && s.throttle === 0,
+s.heading = { x: 1, y: 0, z: 0 }; s.vel = { x: 0, y: 0, z: 0 }; s.speed = 0; s.desiredSpeed = 10;
+r = Maneuver.request(s, sim, '减速占位', { x: 0, y: 0, z: 1 });
+check('朝向垂直不匹配拒绝切换（需先转向）', !r.ok && r.code === 'HEADING_MISMATCH' && s.state === '姿态调整' && s.throttle === 0,
   r.reason + ' / safe=' + s.state);
 check('拒绝原因写入 lastReject', s.maneuver.lastReject && s.maneuver.lastReject.code === 'HEADING_MISMATCH' && !!s.maneuver.lastReject.reason);
 

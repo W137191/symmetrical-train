@@ -27,6 +27,7 @@
     stateMinDwellSim: 45,       // 一般状态最短驻留（推演秒），抑制 A↔B 抖动
     pingPongWindowSim: 240,     // 近期来回切换判定窗口（推演秒）
     commandTauSim: 18,          // 指令朝向低通时间常数（推演秒）
+    commandTauSpeedSim: 5,      // 指令速度低通时间常数（推演秒）：抑制加速/减速顿挫
     commandMaxStepDeg: 1.5,     // 指令朝向每推演秒最大变化（=90°/实时秒）
     rejectTurnScale: 0.6,       // 姿态调整（拒绝态）转向速率系数
     degradedTurnScale: 0.55     // 喷嘴降级时的转向速率系数
@@ -412,14 +413,27 @@
       thrustSign = pl.thrustSign;
       group = pl.group;
     }
-    var turnScale = !res.ok ? PARAMS.rejectTurnScale
+    var turnScale = !res.ok ? (res.code === 'HEADING_MISMATCH' ? 1 : PARAMS.rejectTurnScale)
       : (auth < 0.5 ? PARAMS.degradedTurnScale : 1);
     if (freeze) turnScale = 0;
     if (intent && intent.turnRateScale != null) turnScale = Math.min(turnScale, intent.turnRateScale);
 
-    var wantSpeed = noThrust
-      ? (ship.speed != null ? ship.speed : lim.minSpeed)
-      : clamp(intent && intent.desiredSpeed != null ? intent.desiredSpeed : lim.minSpeed, lim.minSpeed, lim.maxSpeed);
+    var spNow = ship.speed != null ? ship.speed : lim.minSpeed;
+    var wantSpeed;
+    if (noThrust) {
+      wantSpeed = spNow;
+    } else {
+      var wantRaw = clamp(intent && intent.desiredSpeed != null ? intent.desiredSpeed : lim.minSpeed, lim.minSpeed, lim.maxSpeed);
+      // 指令速度低通：抑制「急加急减」的顿挫；接近 0 时直接归零，保证悬停稳定
+      if (m.cmdSpeed == null || orderChanged) { m.cmdSpeed = wantRaw; m.cmdSpeedAt = now; }
+      else {
+        var dtSp = clamp(now - (m.cmdSpeedAt || 0), 0, 10);
+        m.cmdSpeedAt = now;
+        if (wantRaw <= 0.05) m.cmdSpeed = 0;
+        else m.cmdSpeed += (wantRaw - m.cmdSpeed) * (1 - Math.exp(-dtSp / Math.max(0.5, PARAMS.commandTauSpeedSim)));
+      }
+      wantSpeed = m.cmdSpeed;
+    }
 
     var cmd = {
       desired: cmdDesired,

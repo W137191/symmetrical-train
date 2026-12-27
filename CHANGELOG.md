@@ -868,3 +868,15 @@
   - `fuel-hover-verify`：悬停 1200s 燃料增量 0、位置漂移 0；绕圈 2400s 按向心 Δv 计费 253.2 t（理论 ≈250 t）、半径 [2600,2610] km。
   - `orders-verify`：WITHDRAW 不再要求先出现 HEADING_MISMATCH（反推可直接制动）。
 - 回归：`motion(穿插0) / steering / maneuver-stability / fuel-hover / orders / game / laser-weapon / laser-control / laser-ui / emp-weapon / hud-labels / ui-align / scale / model / nozzles / weapon / heading` 全部 PASS。
+
+## 2026-12-27 · v0.40.1（飞行手感收敛：平滑姿态、连续轨道制导、节奏稳定）
+
+- 定位“仍乱”的四个来源：① 主推/反推在 90° 附近无滞回导致姿态目标 180° 翻转；② 姿态角速度按基准 90°/s、Capital 级过快；③ 交战/规避用「追逐移动航点」，航点逼近时目标速度骤降再骤升；④ 避让长前瞻 + 低通过短，多舰常驻强侧推。
+- `js/flight-control.js`：
+  - 姿态角速度按舰体 `size` 开方反比：基准 30°/s（主力舰 21~24°/s，小艇 33~45°/s），角加速度=角速度×2；新增 `turnRateDeg(ship)` 供验收共用。
+  - 主推/反推选择加入 ±0.15 余弦滞回，消除侧向 Δv 时姿态目标来回翻转。
+  - 新增 RCS 侧向平移推力 `rcsThrustRatio=0.3`（任意方向可用、计入 Δv 与工质），避让不必等主推转向到位。
+- `js/maneuver.js`：`HEADING_MISMATCH`（转向中）不再降低转向速率（`turnRateScale=1`）；指令速度低通 `commandTauSpeedSim=5`，≤0.05 直接归零以保持悬停稳定。
+- `js/ai.js`：新增 `orbitNav()` 直接输出期望速度矢量（目标速度+恒定切向轨道速度+平滑径向修正+避让+紧急径向投影），取代交战/规避的移动航点追逐；避让 `Tlook=480`、安全半径附加 `relSpeed×18`、低通 12 推演秒、上限 1.25×cap。
+- 新增 `tools/flight-smooth-verify.js` 平滑度验收（可传 js 目录做新旧对比）：姿态最大单步 1.5°→0.552°、均值 0.406°→0.242°、速度顿挫 0、油门抖振 281→269、穿插 0。
+- 回归：`flight-smooth / motion / steering / maneuver-stability / fuel-hover / maneuver / orders / game / laser-weapon / laser-control / laser-ui / emp-weapon / heading / hud-labels / ui-align / scale / model / nozzles / weapon` 全部 PASS。

@@ -18,10 +18,11 @@
   'use strict';
 
   var FALLBACK = {
-    maxTurnRateDeg: 90,        // 姿态最大角速度（°/实时秒，RCS 限速）
-    angAccelDeg: 150,          // 姿态角加速度上限（°/实时秒²，RCS 力矩/转动惯量约束）
+    maxTurnRateDeg: 30,        // 基准姿态最大角速度（°/实时秒，按舰体 size 开方反比缩放）
+    angAccelMult: 2,           // 角加速度上限 = 该舰角速度上限 × 2（°/s²）
     attGain: 8,                // 姿态 PD 比例增益（1/秒）
     coneCos: 0.2,              // 主推点火锥角余弦门槛：舰艏与所需 Δv 方向对齐后才点火
+    rcsThrustRatio: 0.3,       // RCS 侧向平移推力 / 主推（任意方向可用，按 Δv 计费）
     rcsCostK: 0.125,           // 姿态工质成本系数：Δv_rcs ≈ 角位移/8
     turnSmoothTau: 0.35,       // 期望方向低通时间常数（实时秒）
     maxFrameDt: 0.1,           // 单帧 dt 上限保护（实时秒）
@@ -112,6 +113,11 @@
     var F = cfg(), c = global.CONFIG.CLASSES[ship.cls];
     return Math.min(F.maxSpeedCap, Math.max(F.minMaxSpeed, c.dv * F.speedBudgetRatio));
   }
+  // 该舰姿态角速度上限（°/实时秒）：按舰体 size 开方反比，限 12~45°/s
+  function turnRateDeg(ship) {
+    var F = cfg(), c = global.CONFIG.CLASSES[ship.cls];
+    return clamp(F.maxTurnRateDeg / Math.sqrt(Math.max(0.25, (c && c.size) || 1)), 12, 45);
+  }
   // 真空无最低速度：任何状态都允许 0（滑行/刹停/悬停）
   function massScale(ship, c) {
     if (ship.fuel == null || !(c.dryT > 0)) return 1;
@@ -149,6 +155,7 @@
       omega: 0,                      // 最近一次 update 的有符号偏航角速度（°/实时秒）
       omegaVec: { x: 0, y: 0, z: 0 },// 最近一次 update 的角速度向量（rad/实时秒）
       attOmega: { x: 0, y: 0, z: 0 },// 姿态角速度（rad/实时秒，带角惯性）
+      axisSign: null,                // 主推/反推喷嘴选择滞回状态
       lastAngleDeg: 0,               // 目标速度方向与当前速度方向夹角（°）
       targetLockId: ship.targetId || null,
       targetLockAt: 0,
@@ -222,8 +229,10 @@
     var targetSpeed = clamp(reqSpeed, 0, lim.maxSpeed);
     var thrustAllowed = !cmd || cmd.thrustAllowed !== false;
     var turnScale = cmd && cmd.turnRateScale != null ? clamp(cmd.turnRateScale, 0, 1) : 1;
-    var maxTurnRate = F.maxTurnRateDeg * Math.PI / 180 * turnScale; // rad/实时秒
-    var angAccel = F.angAccelDeg * Math.PI / 180 * Math.max(0.15, turnScale);
+    // 姿态速率按舰体尺度缩放：小型艇敏捷、主力舰沉稳（限 12~45°/s）
+    var rateDeg = turnRateDeg(ship);
+    var maxTurnRate = rateDeg * Math.PI / 180 * turnScale; // rad/实时秒
+    var angAccel = rateDeg * F.angAccelMult * Math.PI / 180 * Math.max(0.15, turnScale);
     var startHeading = clone(ship.heading);
     var startYaw = yawDeg(startHeading);
     var om = fl.attOmega || { x: 0, y: 0, z: 0 };
@@ -237,8 +246,12 @@
       var dvMag = Math.sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
       var u = dvMag > 1e-9 ? { x: dvx / dvMag, y: dvy / dvMag, z: dvz / dvMag } : clone(ship.heading);
 
-      // 2) 选择喷嘴：舰艏同向用 aft 主推，反向用 fore 反推（制动无需掉头）
-      var sign = dot(ship.heading, u) >= 0 ? 1 : -1;
+      // 2) 选择喷嘴：舰艏同向用 aft 主推，反向用 fore 反推（制动无需掉头）；
+      //    ±20° 滞回：Δv 方向接近侧向时不会在主推/反推之间来回翻转姿态目标
+      var dotHU = dot(ship.heading, u);
+      if (fl.axisSign == null) fl.axisSign = dotHU >= 0 ? 1 : -1;
+      else if (dotHU * fl.axisSign < -0.15) fl.axisSign = -fl.axisSign;
+      var sign = fl.axisSign;
       var targetHeading = dvMag > 1e-9 ? clampPitch(mul(u, sign), F.pitchLimitY) : clone(ship.heading);
 
       // 3) 姿态动力学：角加速度受限、无阻尼；到位后 RCS 反推停转
@@ -271,12 +284,15 @@
         totalAng += step;
       }
 
-      // 4) 推力：只沿 ±舰艏；与所需 Δv 的夹角决定有效加速度 cosθ
+      // 4) 推力：主推沿 ±舰艏（cosθ 有效）；RCS 可提供受限侧向平移，无需等舰体转到位
       if (dvMag > 1e-9 && thrustAllowed && fuelLeft && lim.maxAccel > 1e-9) {
         var ax = mul(ship.heading, sign);
-        var eff = Math.max(0, dot(ax, u));
-        if (eff > F.coneCos) {
-          var dvStep = Math.min(dvMag, lim.maxAccel * eff * h);
+        var effMain = Math.max(0, dot(ax, u));
+        var effTot = effMain > F.coneCos ? effMain : 0;
+        var perp = Math.sqrt(Math.max(0, 1 - effMain * effMain));
+        effTot = Math.min(1, effTot + F.rcsThrustRatio * perp);
+        if (effTot > 1e-6) {
+          var dvStep = Math.min(dvMag, lim.maxAccel * effTot * h);
           var nv = { x: vel.x + u.x * dvStep, y: vel.y + u.y * dvStep, z: vel.z + u.z * dvStep };
           var ns = len(nv);
           if (ns > lim.maxSpeed) nv = mul(nv, lim.maxSpeed / ns);
@@ -284,14 +300,14 @@
           if (applied > 1e-12) {
             ship.vel = nv;
             totalDv += applied;
-            lastSign = sign; lastEff = eff;
+            lastSign = sign; lastEff = effTot;
             var burn = c.propT * applied / Math.max(1, c.dv);
             if (ship.fuel != null) {
               ship.fuel = Math.max(0, ship.fuel - burn);
               if (ship.fuel <= 0) fuelLeft = false;
             }
             ship.dvUsed = (ship.dvUsed || 0) + applied;
-            throttleAcc += eff / n;
+            throttleAcc += effTot / n;
           }
         }
       }
@@ -355,6 +371,7 @@
     cfg: cfg,
     ensure: ensure,
     limitsFor: limitsFor,
+    turnRateDeg: turnRateDeg,
     update: update,
     selectTarget: selectTarget,
     snapshot: snapshot,
