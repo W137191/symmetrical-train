@@ -372,6 +372,42 @@
     return [ry * spow(Math.cos(a), p), rz * spow(Math.sin(a), p)];
   }
 
+  /* 超椭圆截面的外法向（YZ 平面）：法线不等于径向，近防炮/挂架据此贴合装甲面 */
+  function sectionNormal(a, ry, rz, shape) {
+    var eps = 1e-3;
+    var p0 = sectionPoint(a - eps, ry, rz, shape);
+    var p1 = sectionPoint(a + eps, ry, rz, shape);
+    var ny = p1[1] - p0[1], nz = -(p1[0] - p0[0]);
+    var py = (p0[0] + p1[0]) * 0.5, pz = (p0[1] + p1[1]) * 0.5;
+    if (ny * py + nz * pz < 0) { ny = -ny; nz = -nz; }
+    var l = Math.hypot(ny, nz) || 1;
+    return [ny / l, nz / l];
+  }
+
+  /* 主炮塔安装参数：由舰体在炮位处的截面与甲板坡度推导，供建模与炮口起束共用。
+     基座底面压到炮位前后甲板的最低点以下，保证斜面甲板上也不悬空；
+     炮塔体抬到甲板之上，保证各舰型露出高度与炮塔体量成比例、不埋入厚甲。 */
+  function turretMount(f, t) {
+    var sec = sectionAt(f, t.x);
+    var bodyW = t.bodyW || 10, bodyL = t.bodyL || 11;
+    var bodyH = bodyW * 0.42;
+    var pedR = bodyW * 0.78;
+    var rise = Math.max(2.2, Math.min(4.0, bodyW * 0.24)) * 0.55;
+    var pedTop = sec.ry + rise;
+    var minRy = Math.min(sec.ry, sectionAt(f, t.x - pedR).ry, sectionAt(f, t.x + pedR).ry);
+    var pedBottom = minRy - 0.8;
+    var bodyY = pedTop + bodyH * 0.5 - 0.35;
+    var barrelX0 = t.x + 2 + bodyL * 0.5 - 1.2;
+    return {
+      x: t.x, y: bodyY, z: 0,
+      pedBottom: pedBottom, pedTop: pedTop, pedH: pedTop - pedBottom, pedR: pedR,
+      bodyL: bodyL, bodyH: bodyH, bodyW: bodyW,
+      surfaceY: sec.ry, visibleAboveHull: bodyY + bodyH * 0.5 - sec.ry,
+      barrelX0: barrelX0, tipX: barrelX0 + t.barrelL,
+      gap: t.count > 1 ? bodyW * 0.28 : 0
+    };
+  }
+
   /* ---------- 主装甲舰体：超椭圆棱面放样 ---------- */
   function buildHull() {
     var g = new T.Group(), f = form(), h = C.hull;
@@ -556,22 +592,40 @@
         }
       });
     }
-    // 刺蜂：导弹挂架
+    // 刺蜂：导弹挂架（前后桁架锚定侧舷，挂弹加卡箍与弹头）
     if (f.missiles) {
       [-1, 1].forEach(function (sgn) {
-        box(g, 90, 2.4, 2.4, -10, 0, sgn * 20, matDark);
+        var rackZ = sgn * 20;
+        box(g, 90, 2.4, 2.4, -10, 0, rackZ, matDark);
+        [-52, 32].forEach(function (sx) {
+          var ss = sectionAt(f, sx);
+          var sp = sectionPoint(Math.PI / 2, ss.ry, ss.rz, ss.shape);
+          strut(g, new T.Vector3(sx, 0, sgn * sp[1] * 0.96),
+            new T.Vector3(sx + 2, 0, rackZ), 1.6, matTi);
+        });
         for (var i = 0; i < 3; i++) {
-          alongX(g, 1.4, 1.4, 26, 6, -30 + i * 30, 0, sgn * 20, matRust);
+          var mx = -30 + i * 30;
+          alongX(g, 1.4, 1.4, 26, 6, mx, 0, rackZ, matRust);
+          alongX(g, 1.7, 1.7, 1.6, 6, mx + 11, 0, rackZ, matDark);
+          var tip = new T.Mesh(new T.ConeGeometry(1.4, 3.2, 6), matLight);
+          tip.geometry.rotateZ(-Math.PI / 2);
+          tip.position.set(mx + 14.6, 0, rackZ); g.add(tip);
         }
       });
     }
-    // 盾蜂：环形护盾发生器
+    // 盾蜂：环形护盾发生器（支杆起于舰体表面节点，不穿舰体中心）
     if (f.shieldRing) {
-      var ring = new T.Mesh(new T.TorusGeometry(42, 1.6, 6, 24), paint(P.tiLight));
-      ring.rotation.y = Math.PI / 2; ring.position.set(-10, 0, 0); g.add(ring);
+      var ringX = -10, ringR = 42;
+      var ring = new T.Mesh(new T.TorusGeometry(ringR, 1.6, 6, 24), paint(P.tiLight));
+      ring.rotation.y = Math.PI / 2; ring.position.set(ringX, 0, 0); g.add(ring);
+      var rs = sectionAt(f, ringX);
       for (var j = 0; j < 4; j++) {
         var a2 = j / 4 * Math.PI * 2;
-        strut(g, new T.Vector3(-10, 0, 0), new T.Vector3(-10, Math.cos(a2) * 42, Math.sin(a2) * 42), 1.2, matDark);
+        var rp = sectionPoint(a2, rs.ry * 1.02, rs.rz * 1.02, rs.shape);
+        var rn = [Math.cos(a2) * ringR, Math.sin(a2) * ringR];
+        strut(g, new T.Vector3(ringX, rp[0], rp[1]), new T.Vector3(ringX, rn[0], rn[1]), 1.4, matDark);
+        var node = new T.Mesh(new T.BoxGeometry(3.2, 3.2, 3.2), glowPaint(P.glow, 0.8));
+        node.position.set(ringX, rn[0], rn[1]); g.add(node);
       }
     }
     return g;
@@ -647,39 +701,52 @@
     return g;
   }
 
-  /* ---------- 舰艏主炮塔 ---------- */
+  /* ---------- 舰艏主炮塔：炮座锚定斜面甲板，炮塔体与炮管等比外露 ---------- */
   function buildMainTurret() {
     var g = new T.Group(), f = form(), t = f.turret;
     if (!t) return g;
-    var baseMat = paint(P.tiLight), bodyMat = paint(P.ti), barrelMat = paint(P.dark);
-    var sec = sectionAt(f, t.x);
-    var y = sec.ry * 0.55, bodyL = t.bodyL || 11;
-    var pedestal = new T.Mesh(new T.CylinderGeometry(t.bodyW * 0.62, t.bodyW * 0.82, 4.5, 8), baseMat);
-    pedestal.position.set(t.x, y, 0); g.add(pedestal);
-    box(g, bodyL, t.bodyW * 0.42, t.bodyW * 1.1, t.x + 2, y + 3.2, 0, bodyMat);
-    var gap = t.count > 1 ? t.bodyW * 0.28 : 0;
+    var m = turretMount(f, t);
+    var baseMat = paint(P.tiLight), bodyMat = paint(P.ti), barrelMat = paint(P.dark), trimMat = paint(P.rust);
+    var pedestal = new T.Mesh(new T.CylinderGeometry(m.bodyW * 0.62, m.pedR, m.pedH, 8), baseMat);
+    pedestal.position.set(m.x, m.pedBottom + m.pedH * 0.5, 0); g.add(pedestal);
+    box(g, m.bodyL, m.bodyH, m.bodyW * 1.1, m.x + 2, m.y, 0, bodyMat);
+    box(g, m.bodyL * 0.58, m.bodyH * 0.38, m.bodyW * 0.84, m.x + 2 - m.bodyL * 0.1, m.y + m.bodyH * 0.62, 0, trimMat);
     for (var i = 0; i < t.count; i++) {
-      var z = t.count > 1 ? (i === 0 ? -gap : gap) : 0;
-      alongX(g, 1.35, 1.55, t.barrelL, 10, t.x + bodyL * 0.5 + t.barrelL * 0.5, y + 3.2, z, barrelMat);
-      alongX(g, 2.0, 2.0, 3.2, 10, t.x + bodyL * 0.5 + t.barrelL * 0.85, y + 3.2, z, baseMat);
+      var z = t.count > 1 ? (i === 0 ? -m.gap : m.gap) : 0;
+      alongX(g, 1.35, 1.55, t.barrelL, 10, m.barrelX0 + t.barrelL * 0.5, m.y, z, barrelMat);
+      alongX(g, 2.0, 2.0, 3.2, 10, m.tipX - t.barrelL * 0.15, m.y, z, baseMat);
+      alongX(g, 1.65, 1.65, 0.9, 8, m.tipX - 0.45, m.y, z, glowPaint(P.glow, 0.8));
     }
     var sight = new T.Mesh(new T.SphereGeometry(1.1, 8, 6), glowPaint(P.warn));
-    sight.position.set(t.x, y + 3.2 + t.bodyW * 0.25, 0); g.add(sight);
+    sight.position.set(m.x, m.y + m.bodyH * 0.5 + 1.2, 0); g.add(sight);
     return g;
   }
 
-  /* ---------- 近防炮 ---------- */
+  /* ---------- 近防炮：基座沿截面外法向贴面，炮头/并列炮管与基座刚性连接 ---------- */
   function buildCiws() {
     var g = new T.Group(), f = form();
-    var baseMat = paint(P.tiLight), barrelMat = paint(P.dark);
+    var baseMat = paint(P.tiLight), bodyMat = paint(P.ti), barrelMat = paint(P.dark), trimMat = paint(P.rust);
+    var up = new T.Vector3(0, 1, 0);
     (f.ciws || []).forEach(function (u) {
       var x = u[0], ang = u[1] * Math.PI / 180;
       var sec = sectionAt(f, x);
-      var pt = sectionPoint(ang, sec.ry * 0.94, sec.rz * 0.94, sec.shape);
-      var base = new T.Mesh(new T.CylinderGeometry(3.2, 3.8, 2.2, 8), baseMat);
-      base.position.set(x, pt[0], pt[1]); base.rotation.x = ang; g.add(base);
+      var pt = sectionPoint(ang, sec.ry, sec.rz, sec.shape);
+      var n = sectionNormal(ang, sec.ry, sec.rz, sec.shape);
+      var tan = [-n[1], n[0]];
+      var nVec = new T.Vector3(0, n[0], n[1]);
+      var baseH = 2.6, headH = 1.8, barrelL = 13, gap = 1.1;
+      // 基座底面嵌入装甲 0.65，顶面与炮头底面齐平
+      var base = new T.Mesh(new T.CylinderGeometry(3.0, 3.6, baseH, 8), baseMat);
+      base.position.set(x, pt[0] + n[0] * baseH * 0.25, pt[1] + n[1] * baseH * 0.25);
+      base.quaternion.setFromUnitVectors(up, nVec); g.add(base);
+      var hx = x + 1.2, hy = pt[0] + n[0] * (baseH * 0.75 + headH * 0.5), hz = pt[1] + n[1] * (baseH * 0.75 + headH * 0.5);
+      var head = box(g, 4.2, headH, 3.4, hx, hy, hz, bodyMat);
+      head.quaternion.setFromUnitVectors(up, nVec);
       [-1, 1].forEach(function (sgn) {
-        alongX(g, 0.5, 0.6, 14, 6, x + 7, pt[0] + sgn * 0.9, pt[1], barrelMat);
+        var by = hy + tan[0] * sgn * gap, bz = hz + tan[1] * sgn * gap;
+        var bx0 = hx + 2.1 - 0.6;
+        alongX(g, 0.5, 0.62, barrelL, 6, bx0 + barrelL * 0.5, by, bz, barrelMat);
+        alongX(g, 0.85, 0.85, 1.2, 6, bx0 + barrelL - 0.6, by, bz, trimMat);
       });
     });
     return g;
@@ -986,9 +1053,21 @@
   var NOZZLE_LAYOUTS = {};
   Object.keys(FORMS).forEach(function (k) { NOZZLE_LAYOUTS[k] = nozzleMounts(FORMS[k]); });
 
+  /* 模型坐标下的主激光出射点：有主炮塔取炮口，无炮塔取前背脊发射口。
+     渲染层据此把光束起点绑定到真实武备，不再从舰船中心射出。 */
+  function muzzle(variant) {
+    var f = FORMS[variant] || FORMS.capital;
+    if (f.turret) {
+      var m = turretMount(f, f.turret);
+      return { x: m.tipX, y: m.y, z: 0 };
+    }
+    var x = 150, sec = sectionAt(f, x);
+    return { x: x, y: sec.ry + 2.4, z: 0 };
+  }
+
   global.ShipBuilder = {
     buildShip: buildShip, PARTS: PARTS, FORMS: FORMS, VARIANTS: VARIANTS, modelSize: modelSize,
-    NOZZLE_LAYOUTS: NOZZLE_LAYOUTS, setNozzle: setNozzle,
+    muzzle: muzzle, NOZZLE_LAYOUTS: NOZZLE_LAYOUTS, setNozzle: setNozzle,
     getNozzles: function (shipGroup) {
       return shipGroup && shipGroup.userData && shipGroup.userData.nozzles ? shipGroup.userData.nozzles : [];
     }

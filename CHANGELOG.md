@@ -821,3 +821,18 @@
 - `js/laser-control.js`：统一刷新目标名称/血量/护盾/距离、热量数值与进度条、累计伤害与命中率；准星增加热量弧（按 35/76/100 阈值变色），目标框下增加船体/护盾迷你条，过热时准星与目标框统一转红。
 - `js/ui.js`：舰船详情「主激光」行补充口径（m）、千分位射程、照射中标识与过热剩余冷却秒数。
 - 新增 `tools/laser-ui-verify.js` 10 项 UI 验收（内联图标、目标信息、血盾条、热量刻度、数值同步、战绩、不透明度、不遮挡、过热态、零报错）全部 PASS；`laser-control-verify`、`ui-align-verify`、`game-verify`、`hud-labels-verify`、`motion-verify` 回归通过。
+
+## 2026-12-27 · v0.39.0（武备模型与舰船模型一致性优化）
+
+- 几何审计定位：主炮塔沿用固定 `y = 0.55 × ry`，磐石级整座炮塔埋入舰体 3.0、主力舰仅露出 0.1；近防炮按 `0.94` 半径贴面，大型舰基座完全沉入装甲、炮管与基座脱开；刺蜂导弹挂架与盾蜂护盾环缺少到舰体的连接；`syncBeams` 从舰船中心而非炮口起束。
+- `ship-viewer/js/ship.js`：
+  - 新增 `sectionNormal()`（超椭圆截面外法向）与 `turretMount()`（炮塔安装参数单点推导），建模与炮口坐标共用；
+  - 主炮塔改为按炮位截面与前后甲板坡度推导基座高度：基座底面压到坡面最低点以下 0.8，炮塔体按体量抬到甲板之上（露出 2.96~7.38，占局部半高 0.36~0.73），新增装甲肩板与炮口辉光环；
+  - 近防炮基座沿截面外法向贴面（底面嵌入 0.65、顶面外露 1.95），炮头与并列炮管沿法向/切向刚性连接，炮口加箍；
+  - 刺蜂挂架补前后侧舷连接桁架、挂弹卡箍与弹头；盾蜂护盾环支杆改为起于舰体表面节点并加环上节点块；
+  - 新增 `ShipBuilder.muzzle(variant)` 返回模型坐标下的主激光出射点（有主炮塔取炮口，无炮塔取前背脊发射口）。
+- `js/render.js`：
+  - `buildBase` / `makeShipMesh` 缓存 `muzzleLocal`，`syncBeams` 普通舰与旗舰手控光束均从实际炮口起束（不再穿舰体中心）；
+  - `syncMissiles` 弹体几何改为共享 6 棱锥/柱，弹体与尾焰色系统一取 `FACTION_PALETTE`，修正共享几何误 dispose。
+- 新增 `tools/weapon-verify.js`：10 舰型炮塔露出/比例/坡面贴合/炮口一致、CIWS 贴面嵌入与镜像、挂架连接、光束起束误差、弹体共享几何、NaN/GL/运行错误共 12 类断言，并产出 `shots/weapon-closeup.png` 与 `shots/weapon-detail.png`；删除临时 `tools/_weapon-audit.js`。
+- 全量回归：`weapon-verify / scale-verify / model-verify / nozzles-verify / motion-verify / hud-labels-verify / game-verify / laser-ui-verify / laser-control-verify / laser-weapon-verify / maneuver-stability-verify / ui-align-verify / steering-verify / orders-verify / emp-weapon-verify / heading-verify` 全部通过。

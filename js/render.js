@@ -16,6 +16,11 @@
   function modelScaleFor(variant, targetLen) {
     return targetLen / variantModelLen(variant);
   }
+  // 炮口坐标来自 ShipBuilder.muzzle（模型坐标 +X 舰艏），渲染层只做缩放与坐标变换
+  function muzzleOf(variant) {
+    var m = (global.ShipBuilder && ShipBuilder.muzzle) ? ShipBuilder.muzzle(variant) : null;
+    return m || { x: 200, y: 8, z: 0 };
+  }
 
   // 连续姿态：每艘舰保存上一帧舰艏/舰艙上向量，用最短弧把上向量随舰艏一起旋转
   // （平行输运），不再每帧用世界 +Y 重建基——舰艏穿过 -Z 或接近垂直时都不会翻面。
@@ -309,6 +314,9 @@
     group.rotation.y = Math.PI; // 舰艏朝 -X：面向来袭的赤潮舰队
     group.userData.targetLen = targetLen;
     group.userData.modelScale = modelScale;
+    // 旗舰主炮炮口（模型坐标 → 旗舰 group 坐标，供手控光束起束）
+    var bm = muzzleOf('bulwark');
+    group.userData.muzzleLocal = new THREE.Vector3(bm.x * modelScale, bm.y * modelScale, bm.z * modelScale);
     this.baseModel = model;
     this.baseGroup = group;
     this.baseSwayT = 0;
@@ -456,6 +464,7 @@
   };
 
   Renderer3D.prototype.syncBeams = function (sim) {
+    var self = this;
     var idx = 0, pool = this.beamPool;
     var gpool = this.beamGlowPool;
     var up = new THREE.Vector3(0, 1, 0);
@@ -466,7 +475,12 @@
       var beam = pool[idx];
       var glow = gpool[idx];
       idx++;
+      // 光束起点绑定该舰型主炮口（无主炮塔时绑定背脊发射口），不再从舰体中心穿出
       var from = scenePos(s.pos);
+      var entry = self.shipMeshes[s.id];
+      if (entry && entry.group && entry.group.userData.muzzleLocal) {
+        from.add(entry.group.userData.muzzleLocal.clone().applyQuaternion(entry.group.quaternion));
+      }
       var to = scenePos(s.beam);
       dir.copy(to).sub(from);
       var len = dir.length();
@@ -492,6 +506,9 @@
       var mb = pool[idx], mg = gpool[idx];
       idx++;
       var mf = scenePos(sim.base.pos);
+      if (self.baseGroup && self.baseGroup.userData.muzzleLocal) {
+        mf.add(self.baseGroup.userData.muzzleLocal.clone().applyQuaternion(self.baseGroup.quaternion));
+      }
       var mt = scenePos(sim.manualBeam);
       var md = mt.clone().sub(mf);
       var ml = md.length();
@@ -555,6 +572,9 @@
     wrapper.userData.targetLen = targetLen;
     wrapper.userData.modelLen = modelLen;
     wrapper.userData.modelScale = modelScale;
+    // 模型 +X 经 inner.rotation.y = -90° 映射为 wrapper +Z，模型 +Z 映射为 wrapper -X
+    var mz = muzzleOf(variant);
+    wrapper.userData.muzzleLocal = new THREE.Vector3(-mz.z * modelScale, mz.y * modelScale, mz.x * modelScale);
 
     var model = ShipBuilder.buildShip({
       scale: modelScale,
@@ -672,10 +692,18 @@
   Renderer3D.prototype.syncMissiles = function (sim) {
     var self = this;
     var seen = {};
+    // 弹体几何共享：与舰体一致的低棱面硬折角，阵营色取 FACTION_PALETTE
+    if (!this._projGeo) {
+      this._projGeo = {
+        missile: new THREE.ConeGeometry(0.11, 0.62, 6),
+        kinetic: new THREE.CylinderGeometry(0.08, 0.08, 3.2, 6)
+      };
+    }
     sim.missiles.forEach(function (m) {
       seen[m.id] = true;
       var mesh = self.missileMeshes[m.id];
       if (!mesh) {
+        var pal = FACTION_PALETTE[m.side] || FACTION_PALETTE.blue;
         if (m.plasma) {
           // 等离子团：面向相机的青紫色发光球
           mesh = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -687,22 +715,24 @@
         } else if (m.kinetic) {
           // 轨道炮弹：细长曳光弹芯，无尾焰
           mesh = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.08, 0.08, 3.2, 5),
+            self._projGeo.kinetic,
             new THREE.MeshBasicMaterial({ color: 0xfff2c8 })
           );
+          mesh.userData.sharedGeo = true;
         } else {
           mesh = new THREE.Mesh(
-            new THREE.ConeGeometry(0.09, 0.5, 5),
-            new THREE.MeshBasicMaterial({ color: m.side === 'red' ? 0xffb27a : 0xbfeae0 })
+            self._projGeo.missile,
+            new THREE.MeshBasicMaterial({ color: pal.glow })
           );
-          // 导弹尾焰：挂在弹体尾部的光点
+          mesh.userData.sharedGeo = true;
+          // 导弹尾焰：挂在弹体尾部的光点，色系与阵营引擎/导航灯一致
           var flame = new THREE.Sprite(new THREE.SpriteMaterial({
-            map: self.glowTexture(), color: m.side === 'red' ? 0xffc08a : 0xbfeee4,
+            map: self.glowTexture(), color: pal.engine,
             transparent: true, opacity: 0.85,
             blending: THREE.AdditiveBlending, depthWrite: false
           }));
           flame.scale.setScalar(0.42);
-          flame.position.set(0, -0.34, 0);
+          flame.position.set(0, -0.40, 0);
           mesh.add(flame);
         }
         self.scene.add(mesh);
@@ -716,8 +746,8 @@
       if (!seen[id]) {
         var mm = self.missileMeshes[id];
         self.scene.remove(mm);
-        // Sprite 的 geometry 是共享的，不能 dispose，否则会连带破坏其他精灵
-        if (mm.isMesh && mm.geometry) mm.geometry.dispose();
+        // Sprite 与共享弹体几何不能 dispose，否则会连带破坏其他实例
+        if (mm.isMesh && mm.geometry && !mm.userData.sharedGeo) mm.geometry.dispose();
         delete self.missileMeshes[id];
       }
     });
